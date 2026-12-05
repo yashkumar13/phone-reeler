@@ -54,6 +54,10 @@ export function ReelItem({ reel, active, height, actions, holdPause = false }: {
   }, [player, state.muted]);
 
   useEffect(() => {
+    player.playbackRate = state.speed || 1;
+  }, [player, state.speed, src]);
+
+  useEffect(() => {
     // holdPause (Extract sheet open) pauses in place without unloading, so nothing restarts.
     if (active && !paused && !holdPause) player.play();
     else player.pause();
@@ -74,6 +78,10 @@ export function ReelItem({ reel, active, height, actions, holdPause = false }: {
   }, [active, currentTime, duration, actions]);
 
   const caption = reel.caption?.trim();
+  const cycleSpeed = () => {
+    const i = SPEEDS.indexOf(state.speed || 1);
+    set({ speed: SPEEDS[(i + 1) % SPEEDS.length] });
+  };
   const toggleMute = () => {
     set((s) => ({ muted: !s.muted }));
     flashControls(paused);
@@ -124,6 +132,9 @@ export function ReelItem({ reel, active, height, actions, holdPause = false }: {
         {actions.onDownload && <Action icon={actions.downloading ? 'hourglass-outline' : 'arrow-down-circle-outline'} onPress={actions.onDownload} />}
         {actions.onShare && <Action icon="paper-plane-outline" onPress={actions.onShare} />}
         {!paused && <Action icon={state.muted ? 'volume-mute-outline' : 'volume-high-outline'} size={22} onPress={toggleMute} />}
+        <Pressable onPress={cycleSpeed} hitSlop={8} style={styles.speed}>
+          <Text style={styles.speedText}>{fmtSpeed(state.speed || 1)}</Text>
+        </Pressable>
       </View>
 
       <View style={styles.bottom}>
@@ -178,6 +189,9 @@ function Action({ icon, label, color = '#fff', size = 27, onPress }: { icon: key
   );
 }
 
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+const fmtSpeed = (v: number) => `${v}x`;
+
 function fmt(n?: number) {
   if (n == null) return undefined;
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
@@ -204,4 +218,6 @@ const styles = StyleSheet.create({
   audio: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   audioText: { color: '#fff', fontSize: 13, flexShrink: 1 },
   seek: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  speed: { minWidth: 44, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 12, borderWidth: 1.5, borderColor: '#fff', alignItems: 'center' },
+  speedText: { color: '#fff', fontWeight: '800', fontSize: 12 },
 });

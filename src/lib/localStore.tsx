@@ -10,6 +10,7 @@ type State = {
   notes: Note[];
   removeAfterShare: boolean;
   muted: boolean;
+  speed: number; // playback speed for all reels
   shuffle: boolean;
   offlineAlbum: string | null; // album id, null = all videos
   migrated: boolean;
@@ -22,6 +23,7 @@ const DEFAULT: State = {
   notes: [],
   removeAfterShare: true,
   muted: false,
+  speed: 1,
   shuffle: false,
   offlineAlbum: null,
   migrated: false,

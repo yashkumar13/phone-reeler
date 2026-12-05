@@ -24,6 +24,8 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
   const { state, set } = useStore();
   const [paused, setPaused] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [controls, setControls] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchedSent = useRef(false);
 
   const player = useVideoPlayer(active ? reel.uri : null, (p) => {
@@ -57,24 +59,45 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
   }, [active, currentTime, duration, actions]);
 
   const caption = reel.caption?.trim();
-  const toggleMute = () => set((s) => ({ muted: !s.muted }));
+  const toggleMute = () => {
+    set((s) => ({ muted: !s.muted }));
+    flashControls(paused);
+  };
+
+  // Centre controls: always visible while paused, auto-hide 2.5s after a tap while playing.
+  function flashControls(isPaused: boolean) {
+    setControls(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (!isPaused) hideTimer.current = setTimeout(() => setControls(false), 2500);
+  }
+  function togglePlay() {
+    const next = !paused;
+    setPaused(next);
+    flashControls(next);
+  }
+  useEffect(() => () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+  }, []);
+  useEffect(() => {
+    if (!active) setControls(false);
+  }, [active]);
 
   return (
     <View style={[styles.wrap, { height }]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={() => setPaused((p) => !p)}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay}>
         {active ? <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="contain" nativeControls={false} /> : null}
       </Pressable>
 
       {active && status === 'loading' && <ActivityIndicator style={styles.center} color="#fff" size="large" />}
 
-      {/* Instagram style: tap pauses; while paused a mute button sits above the play button. */}
-      {paused && (
+      {/* Instagram style: centre play/pause button with the volume button above it. */}
+      {(paused || controls) && (
         <View style={styles.center} pointerEvents="box-none">
           <Pressable style={styles.muteBtn} onPress={toggleMute} hitSlop={10}>
             <Ionicons name={state.muted ? 'volume-mute' : 'volume-high'} size={22} color="#fff" />
           </Pressable>
-          <Pressable style={styles.playBtn} onPress={() => setPaused(false)}>
-            <Ionicons name="play" size={38} color="#fff" style={{ marginLeft: 4 }} />
+          <Pressable style={styles.playBtn} onPress={togglePlay}>
+            <Ionicons name={paused ? 'play' : 'pause'} size={38} color="#fff" style={paused ? { marginLeft: 4 } : undefined} />
           </Pressable>
         </View>
       )}

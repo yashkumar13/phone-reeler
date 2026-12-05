@@ -28,12 +28,26 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchedSent = useRef(false);
 
-  const player = useVideoPlayer(active ? reel.uri : null, (p) => {
+  // Lock the video link once a reel starts: a fresh link arriving mid-play must not restart it.
+  // Switch only if the current link fails (expired) or playback hasn't really started yet.
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    setSrc(active ? reel.uri : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  const player = useVideoPlayer(src, (p) => {
     p.loop = true;
     p.timeUpdateEventInterval = 0.5;
   });
   const { currentTime } = useEvent(player, 'timeUpdate', { currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+
+  useEffect(() => {
+    if (!active || !src || reel.uri === src) return;
+    if (status === 'error' || currentTime < 0.3) setSrc(reel.uri);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reel.uri, status, active]);
 
   useEffect(() => {
     player.muted = state.muted;

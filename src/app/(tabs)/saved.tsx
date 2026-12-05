@@ -105,9 +105,9 @@ export default function SavedScreen() {
     [queue, byIdAll],
   );
 
-  // Fresh video links for the current reel and the next three, just before they play.
+  // Fresh links for the current reel (only swapped in if its link fails) and the next four, fetched ahead.
   useEffect(() => {
-    if (ig.loggedIn && feed.length) ensureFresh(ig, feed.slice(active, active + 4));
+    if (ig.loggedIn && feed.length) ensureFresh(ig, feed.slice(active, active + 5));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, feed.length, ig.loggedIn]);
 

@@ -12,8 +12,9 @@ import { fetchMediaInfo, fetchSavedPage, type Ig } from './api';
  */
 type S = { reels: Reel[]; loading: boolean; progress: string; error: string | null; version: number; complete: boolean };
 
-const CACHE = 'phonereeler:saved-index:v3';
-const COMPLETE = 'phonereeler:saved-index-complete:v3';
+// v4: ids are exact now (older indexes held rounded ids), so the index is rebuilt once.
+const CACHE = 'phonereeler:saved-index:v4';
+const COMPLETE = 'phonereeler:saved-index-complete:v4';
 let s: S = { reels: [], loading: false, progress: '', error: null, version: 0, complete: false };
 const subs = new Set<() => void>();
 const emit = (patch: Partial<S>) => {
@@ -27,7 +28,6 @@ export async function loadCache() {
   if (loaded) return;
   loaded = true;
   let [cached, complete] = await Promise.all([cacheGet<Reel[]>(CACHE), cacheGet<boolean>(COMPLETE)]);
-  if (!cached?.length) cached = await cacheGet<Reel[]>('phonereeler:saved:v2'); // list from 1.2/1.3
   if (cached?.length) cached = cached.filter((r, i, a) => a.findIndex((x) => x.id === r.id) === i);
   if (cached?.length) emit({ reels: cached, complete: !!complete, version: s.version + 1 });
 }

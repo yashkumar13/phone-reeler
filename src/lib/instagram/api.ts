@@ -15,7 +15,8 @@ export function toReel(m: any): Reel | null {
   const video = m.video_versions?.[0]?.url;
   if (!video) return null;
   return {
-    id: String(m.pk ?? m.id).split('_')[0],
+    // Exact id as text: "pk" is a 64-bit number that JavaScript rounds (…956533 becomes …956500).
+    id: String(m.pk_id ?? m.id ?? m.pk).split('_')[0],
     source: 'instagram',
     uri: video,
     thumb: m.image_versions2?.candidates?.[0]?.url,
@@ -138,3 +139,9 @@ export async function shareToUser(ig: Ig, mediaId: string, username: string) {
   }
   return false;
 }
+
+/** The id an older version stored after rounding (used to keep watch history matching). */
+export const roundedId = (id: string) => {
+  const n = Number(id);
+  return Number.isFinite(n) ? String(n) : id;
+};

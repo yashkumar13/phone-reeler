@@ -8,7 +8,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { ShareSheet } from '../../components/ShareSheet';
 import { downloadReel } from '../../lib/downloadReel';
 import * as Clipboard from 'expo-clipboard';
-import { setLike, setSaved, shareToUser } from '../../lib/instagram/api';
+import { roundedId, setLike, setSaved, shareToUser } from '../../lib/instagram/api';
 import { errorLogText, lastError } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
 import { clearSaved, ensureFresh, loadCache, patchSaved, refreshSaved, removeSavedLocally, useSaved } from '../../lib/instagram/savedFeed';
@@ -67,7 +67,7 @@ export default function SavedScreen() {
   useEffect(() => {
     if (!ready || saved.reels.length === 0) return;
     const key = `${state.shuffle}:${seed}`;
-    const unwatched = [...new Set(saved.reels.filter((r) => !watchedRef.current[r.id]).map((r) => r.id))];
+    const unwatched = [...new Set(saved.reels.filter((r) => !watchedRef.current[r.id] && !watchedRef.current[roundedId(r.id)]).map((r) => r.id))];
     if (builtFor.current !== key) {
       builtFor.current = key;
       setQueue(state.shuffle ? shuffled(unwatched, seed) : unwatched);
@@ -108,7 +108,7 @@ export default function SavedScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, feed.length, ig.loggedIn]);
 
-  const unwatchedCount = saved.reels.filter((r) => !state.watched[r.id]).length;
+  const unwatchedCount = saved.reels.filter((r) => !state.watched[r.id] && !state.watched[roundedId(r.id)]).length;
 
   function showFailure(what: string) {
     Alert.alert(`${what} did not reach Instagram`, lastError() || 'No details', [

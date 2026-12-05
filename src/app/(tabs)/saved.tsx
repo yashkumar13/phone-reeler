@@ -8,7 +8,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { ShareSheet } from '../../components/ShareSheet';
 import { downloadReel } from '../../lib/downloadReel';
 import * as Clipboard from 'expo-clipboard';
-import { Linking } from 'react-native';
+import { WebShare, type WebShareHandle } from '../../components/WebShare';
 import { fetchMediaInfo, roundedId, setLike, setSaved, shareToUser } from '../../lib/instagram/api';
 import { errorLogText, lastError, logError } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
@@ -34,6 +34,7 @@ export default function SavedScreen() {
   const [focused, setFocused] = useState(true);
   const [seed, setSeed] = useState(() => Date.now() % 2147483647);
   const [shareReel, setShareReel] = useState<Reel | null>(null);
+  const webShare = useRef<WebShareHandle>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<Record<string, true>>({});
   const watchedRef = useRef(state.watched);
@@ -277,14 +278,14 @@ export default function SavedScreen() {
           try {
             let ok = false;
             try { ok = await shareToUser(ig, shareReel.id, t.username, t.name); } catch (e: any) { logError('share', e?.message ?? 'Send failed'); }
+            if (!ok && shareReel.code && webShare.current) {
+              // Old send route blocked: send through Instagram's own share sheet in a hidden page.
+              toast(`Sending to ${t.label}…`);
+              ok = await webShare.current.send(shareReel.code, t.username);
+            }
             if (!ok) {
-              // Instagram blocked the direct send: copy the reel link and open that chat in the Instagram app.
-              const link = shareReel.code ? `https://www.instagram.com/reel/${shareReel.code}/` : '';
-              if (link) await Clipboard.setStringAsync(link);
-              await Linking.openURL(`https://ig.me/m/${t.username}`);
-              toast('Link copied. Paste it in the chat and send');
-              if (remove) await unsave(shareReel, true);
-              return true;
+              showFailure(`Send to ${t.label}`);
+              return false;
             }
           } catch (e: any) {
             logError('share', e?.message ?? 'Send failed');
@@ -296,6 +297,7 @@ export default function SavedScreen() {
           return true;
         }}
       />
+      <WebShare ref={webShare} />
     </View>
   );
 }

@@ -7,6 +7,8 @@ export type Reel = {
   uri: string; // playable video url / file uri
   thumb?: string;
   title: string; // username or file name
+  avatar?: string;
+  audio?: string;
   caption?: string;
   likeCount?: number;
   hasLiked?: boolean;
@@ -29,5 +31,4 @@ export type ShareTarget = {
   label: string; // "Movies & series"
   name: string; // display name
   username: string;
-  threadId: string;
 };

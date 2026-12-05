@@ -4,12 +4,15 @@
     "slug": "phone-reeler",
     "owner": "yasxh13s-team",
     "scheme": "phonereeler",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#000000",
-    "platforms": ["android", "ios"],
+    "platforms": [
+      "android",
+      "ios"
+    ],
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -19,7 +22,7 @@
     },
     "android": {
       "package": "com.phonereeler.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
@@ -40,19 +43,38 @@
       "expo-router",
       "expo-video",
       "expo-font",
-      ["expo-media-library", {
-        "photosPermission": "Allow $(PRODUCT_NAME) to read your videos so it can play them as reels.",
-        "savePhotosPermission": "Allow $(PRODUCT_NAME) to save downloaded reels.",
-        "granularPermissions": ["video"]
-      }],
-      ["expo-speech-recognition", {
-        "microphonePermission": "Allow $(PRODUCT_NAME) to use speech recognition to transcribe reels.",
-        "speechRecognitionPermission": "Allow $(PRODUCT_NAME) to transcribe what is said in reels."
-      }]
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to read your videos so it can play them as reels.",
+          "savePhotosPermission": "Allow $(PRODUCT_NAME) to save downloaded reels.",
+          "granularPermissions": [
+            "video"
+          ]
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow $(PRODUCT_NAME) to use speech recognition to transcribe reels.",
+          "speechRecognitionPermission": "Allow $(PRODUCT_NAME) to transcribe what is said in reels."
+        }
+      ],
+      "expo-updates"
     ],
     "extra": {
       "router": {},
-      "eas": { "projectId": "e919ef5d-fb21-4ff5-b3b1-c5566346c253" }
+      "eas": {
+        "projectId": "e919ef5d-fb21-4ff5-b3b1-c5566346c253"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e919ef5d-fb21-4ff5-b3b1-c5566346c253",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

@@ -1,12 +1,13 @@
-import type { CapturedOp } from '../localStore';
+import { logError } from '../errorLog';
 import type { Reel } from '../types';
 import type { IgResponse } from './IgBridge';
 
 type Rest = (path: string, method?: 'GET' | 'POST', body?: Record<string, string>) => Promise<IgResponse>;
-type Gql = (name: string, docId: string, variables: string) => Promise<IgResponse>;
+type Gql = (name: string, variables: string) => Promise<IgResponse>;
 export type Ig = { rest: Rest; graphql: Gql };
 
 const ok = (r: IgResponse) => r.status >= 200 && r.status < 300 && (!r.json || r.json.status !== 'fail');
+const gqlOk = (r: IgResponse) => ok(r) && !/"errors"\s*:\s*\[/.test(r.body) && !/"error"\s*:\s*\d/.test(r.body);
 
 /** Map an Instagram media object to a Reel. Only videos are kept. */
 export function toReel(m: any): Reel | null {
@@ -19,10 +20,12 @@ export function toReel(m: any): Reel | null {
     uri: video,
     thumb: m.image_versions2?.candidates?.[0]?.url,
     title: m.user?.username ?? 'instagram',
+    avatar: m.user?.profile_pic_url,
     caption: m.caption?.text ?? '',
     likeCount: m.like_count,
     hasLiked: !!m.has_liked,
     code: m.code,
+    audio: m.clips_metadata?.music_info?.music_asset_info?.title ?? (m.clips_metadata?.original_sound_info ? 'Original audio' : undefined),
     createdAt: m.taken_at ? m.taken_at * 1000 : undefined,
   };
 }
@@ -36,46 +39,53 @@ export async function fetchSavedPage(ig: Ig, maxId?: string) {
   return { reels, nextMaxId: r.json.more_available ? (r.json.next_max_id as string) : undefined };
 }
 
-/** Find a captured GraphQL op by name pattern. */
-function findOp(captured: Record<string, CapturedOp>, include: RegExp, exclude?: RegExp) {
-  return Object.values(captured)
-    .filter((o) => include.test(o.name) && !(exclude && exclude.test(o.name)))
-    .sort((a, b) => b.at - a.at)[0];
-}
-
-async function viaCaptured(ig: Ig, op: CapturedOp | undefined, mediaId: string) {
-  if (!op) return false;
-  const r = await ig.graphql(op.name, op.docId, op.variables.split('"__MEDIA__"').join(JSON.stringify(mediaId)));
-  return ok(r) && !/"errors"\s*:/.test(r.body);
-}
-
 /**
- * Like / unlike. Tries the plain web endpoint first, then the GraphQL request captured from instagram.com.
+ * Run one of Instagram's own GraphQL mutations (the same ones instagram.com uses), trying the
+ * variable shapes Instagram has used, then the classic web endpoint as a backup.
  */
-export async function setLike(ig: Ig, captured: Record<string, CapturedOp>, mediaId: string, like: boolean) {
-  const r = await ig.rest(`/api/v1/web/likes/${mediaId}/${like ? 'like' : 'unlike'}/`, 'POST', {});
-  if (ok(r)) return true;
-  const op = like ? findOp(captured, /like/i, /unlike|comment|liker/i) : findOp(captured, /unlike/i, /comment/i);
-  return viaCaptured(ig, op, mediaId);
+async function mutate(ig: Ig, label: string, op: string, mediaId: string, restPath: string) {
+  const shapes = [
+    { media_id: mediaId, container_module: 'saved_collection' },
+    { media_id: mediaId },
+    { input: { media_id: mediaId, actor_id: '__ACTOR__' } },
+  ];
+  let last = '';
+  for (const v of shapes) {
+    const r = await ig.graphql(op, JSON.stringify(v));
+    if (gqlOk(r)) return true;
+    last = `${r.status} ${r.body.slice(0, 200)}`;
+    if (r.body === 'DOC_ID_MISSING' || r.body === 'TOKENS_MISSING') break;
+  }
+  const rest = await ig.rest(restPath, 'POST', {});
+  if (ok(rest)) return true;
+  logError(label, `graphql: ${last} | rest: ${rest.status} ${rest.body.slice(0, 200)}`);
+  return false;
 }
 
-export async function setSaved(ig: Ig, captured: Record<string, CapturedOp>, mediaId: string, save: boolean) {
-  const r = await ig.rest(`/api/v1/web/save/${mediaId}/${save ? 'save' : 'unsave'}/`, 'POST', {});
-  if (ok(r)) return true;
-  const op = save ? findOp(captured, /save/i, /unsave/i) : findOp(captured, /unsave/i);
-  return viaCaptured(ig, op, mediaId);
-}
+export const setLike = (ig: Ig, mediaId: string, like: boolean) =>
+  like
+    ? mutate(ig, 'like', 'usePolarisLikeMediaXIGLikeMutation', mediaId, `/api/v1/web/likes/${mediaId}/like/`)
+    : mutate(ig, 'unlike', 'usePolarisLikeMediaXIGUnlikeMutation', mediaId, `/api/v1/web/likes/${mediaId}/unlike/`);
 
-export type InboxThread = { threadId: string; name: string; username: string };
+export const setSaved = (ig: Ig, mediaId: string, save: boolean) =>
+  save
+    ? mutate(ig, 'save', 'usePolarisSaveMediaSaveMutation', mediaId, `/api/v1/web/save/${mediaId}/save/`)
+    : mutate(ig, 'unsave', 'usePolarisSaveMediaUnsaveMutation', mediaId, `/api/v1/web/save/${mediaId}/unsave/`);
 
-export async function fetchInbox(ig: Ig): Promise<InboxThread[]> {
-  const r = await ig.rest('/api/v1/direct_v2/inbox/?persistentBadging=true&folder=&limit=40&thread_message_limit=1');
-  if (!ok(r) || !r.json) throw new Error(`Inbox failed (${r.status})`);
-  return (r.json.inbox?.threads ?? []).map((t: any) => ({
-    threadId: String(t.thread_id),
-    name: t.thread_title || t.users?.[0]?.full_name || t.users?.[0]?.username || 'Chat',
-    username: t.users?.[0]?.username ?? '',
-  }));
+const userIds = new Map<string, string>();
+
+/** Instagram user id for a username (cached). */
+export async function userIdFor(ig: Ig, username: string) {
+  const hit = userIds.get(username);
+  if (hit) return hit;
+  const r = await ig.rest(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`);
+  const id = r.json?.data?.user?.id;
+  if (!id) {
+    logError('share', `user lookup @${username}: ${r.status} ${r.body.slice(0, 160)}`);
+    throw new Error(`Could not find @${username}`);
+  }
+  userIds.set(username, String(id));
+  return String(id);
 }
 
 const uuid = () =>
@@ -84,21 +94,26 @@ const uuid = () =>
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
 
-/** Send a reel into a DM thread. */
-export async function shareToThread(ig: Ig, captured: Record<string, CapturedOp>, mediaId: string, threadId: string) {
+/** Send a reel to someone's DMs by username. */
+export async function shareToUser(ig: Ig, mediaId: string, username: string) {
+  const uid = await userIdFor(ig, username);
   const ctx = uuid();
-  const r = await ig.rest('/api/v1/direct_v2/threads/broadcast/media_share/?media_type=video', 'POST', {
-    action: 'send_item',
-    thread_ids: `[${threadId}]`,
+  const body = {
+    recipient_users: JSON.stringify([[uid]]),
     media_id: mediaId,
+    send_attribution: 'reels_tab',
     client_context: ctx,
     mutation_token: ctx,
-    offline_threading_id: String(Date.now()) + String(Math.floor(Math.random() * 1e6)),
-  });
-  if (ok(r)) return true;
-  const op = findOp(captured, /share|send/i);
-  if (!op) return false;
-  const vars = op.variables.split('"__MEDIA__"').join(JSON.stringify(mediaId)).replace(/("thread_?(?:fbid|id|key)"\s*:\s*)"[^"]*"/gi, `$1"${threadId}"`);
-  const g = await ig.graphql(op.name, op.docId, vars);
-  return ok(g) && !/"errors"\s*:/.test(g.body);
+    offline_threading_id: `${Date.now()}${Math.floor(Math.random() * 1e6)}`,
+    action: 'send_item',
+  };
+  for (const path of [
+    '/api/v1/direct_v2/threads/broadcast/media_share/?media_type=video',
+    '/api/v1/direct_v2/threads/broadcast/clip_share/',
+  ]) {
+    const r = await ig.rest(path, 'POST', body);
+    if (ok(r)) return true;
+    logError('share', `${path}: ${r.status} ${r.body.slice(0, 200)}`);
+  }
+  return false;
 }

@@ -1,0 +1,12 @@
+# Every push to main publishes an over-the-air update to installed preview builds.
+# The app downloads it on launch and applies it on the next start. Your data is kept.
+name: Publish update
+on:
+  push:
+    branches: ['main']
+jobs:
+  update:
+    name: Publish OTA update
+    type: update
+    params:
+      branch: preview

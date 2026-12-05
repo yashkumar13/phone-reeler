@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useStore } from '../lib/localStore';
 import type { Reel } from '../lib/types';
 import { SeekBar } from './SeekBar';
@@ -57,19 +57,25 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
   }, [active, currentTime, duration, actions]);
 
   const caption = reel.caption?.trim();
+  const toggleMute = () => set((s) => ({ muted: !s.muted }));
 
   return (
     <View style={[styles.wrap, { height }]}>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => setPaused((p) => !p)}>
-        {active ? (
-          <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="contain" nativeControls={false} />
-        ) : null}
+        {active ? <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="contain" nativeControls={false} /> : null}
       </Pressable>
 
       {active && status === 'loading' && <ActivityIndicator style={styles.center} color="#fff" size="large" />}
+
+      {/* Instagram style: tap pauses; while paused a mute button sits above the play button. */}
       {paused && (
-        <View style={styles.center} pointerEvents="none">
-          <Ionicons name="play" size={72} color="rgba(255,255,255,0.9)" />
+        <View style={styles.center} pointerEvents="box-none">
+          <Pressable style={styles.muteBtn} onPress={toggleMute} hitSlop={10}>
+            <Ionicons name={state.muted ? 'volume-mute' : 'volume-high'} size={22} color="#fff" />
+          </Pressable>
+          <Pressable style={styles.playBtn} onPress={() => setPaused(false)}>
+            <Ionicons name="play" size={38} color="#fff" style={{ marginLeft: 4 }} />
+          </Pressable>
         </View>
       )}
 
@@ -77,24 +83,42 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
         <Action icon={actions.liked ? 'heart' : 'heart-outline'} color={actions.liked ? '#ff3040' : '#fff'} label={fmt(actions.likeCount ?? reel.likeCount)} onPress={actions.onLike} />
         <Action icon={actions.saved ? 'bookmark' : 'bookmark-outline'} onPress={actions.onSave} />
         <Action icon="document-text-outline" label="Extract" onPress={() => actions.onExtract(player)} />
-        {actions.onDownload && (
-          <Action icon={actions.downloading ? 'hourglass-outline' : 'download-outline'} label="Save" onPress={actions.onDownload} />
-        )}
+        {actions.onDownload && <Action icon={actions.downloading ? 'hourglass-outline' : 'arrow-down-circle-outline'} onPress={actions.onDownload} />}
         {actions.onShare && <Action icon="paper-plane-outline" onPress={actions.onShare} />}
-        <Action icon={state.muted ? 'volume-mute' : 'volume-high'} onPress={() => set((s) => ({ muted: !s.muted }))} />
+        {!paused && <Action icon={state.muted ? 'volume-mute-outline' : 'volume-high-outline'} size={22} onPress={toggleMute} />}
       </View>
 
       <View style={styles.bottom}>
-        <Text style={styles.title} numberOfLines={1}>
-          {reel.source === 'instagram' ? `@${reel.title}` : reel.title}
-        </Text>
+        <View style={styles.userRow}>
+          {reel.avatar ? (
+            <Image source={{ uri: reel.avatar }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.avatarEmpty]}>
+              <Ionicons name={reel.source === 'instagram' ? 'person' : 'film'} size={15} color="#fff" />
+            </View>
+          )}
+          <Text style={styles.title} numberOfLines={1}>
+            {reel.title}
+          </Text>
+        </View>
         {caption ? (
           <Pressable onPress={() => setExpanded((e) => !e)}>
-            <Text style={styles.caption} numberOfLines={expanded ? 12 : 1}>
+            <Text style={styles.caption} numberOfLines={expanded ? 10 : 1}>
               {caption}
             </Text>
+            {!expanded && caption.length > 40 ? <Text style={styles.more}>more</Text> : null}
           </Pressable>
         ) : null}
+        {reel.audio ? (
+          <View style={styles.audio}>
+            <Ionicons name="musical-notes" size={13} color="#fff" />
+            <Text style={styles.audioText} numberOfLines={1}>
+              {reel.audio}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.seek}>
         <SeekBar
           duration={duration}
           progress={duration ? currentTime / duration : 0}
@@ -107,10 +131,10 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
   );
 }
 
-function Action({ icon, label, color = '#fff', onPress }: { icon: keyof typeof Ionicons.glyphMap; label?: string; color?: string; onPress: () => void }) {
+function Action({ icon, label, color = '#fff', size = 27, onPress }: { icon: keyof typeof Ionicons.glyphMap; label?: string; color?: string; size?: number; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={styles.action} hitSlop={8}>
-      <Ionicons name={icon} size={32} color={color} />
+      <Ionicons name={icon} size={size} color={color} />
       {label ? <Text style={styles.actionLabel}>{label}</Text> : null}
     </Pressable>
   );
@@ -125,11 +149,21 @@ function fmt(n?: number) {
 
 const styles = StyleSheet.create({
   wrap: { width: '100%', backgroundColor: '#000' },
-  center: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
-  side: { position: 'absolute', right: 10, bottom: 110, alignItems: 'center', gap: 18 },
-  action: { alignItems: 'center' },
-  actionLabel: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 2 },
-  bottom: { position: 'absolute', left: 14, right: 14, bottom: 8 },
-  title: { color: '#fff', fontWeight: '700', fontSize: 15, marginRight: 70 },
-  caption: { color: '#eee', fontSize: 14, marginTop: 4, marginRight: 70 },
+  center: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 18 },
+  playBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  muteBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  // Kept low on the right so the thumb reaches every button.
+  side: { position: 'absolute', right: 8, bottom: 34, alignItems: 'center', gap: 16 },
+  action: { alignItems: 'center', minWidth: 44 },
+  actionLabel: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 3 },
+  bottom: { position: 'absolute', left: 12, right: 70, bottom: 30, gap: 6 },
+  userRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  avatar: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },
+  avatarEmpty: { backgroundColor: '#333', alignItems: 'center', justifyContent: 'center' },
+  title: { color: '#fff', fontWeight: '700', fontSize: 14, flexShrink: 1 },
+  caption: { color: '#fff', fontSize: 14, lineHeight: 19 },
+  more: { color: '#bbb', fontSize: 14 },
+  audio: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  audioText: { color: '#fff', fontSize: 13, flexShrink: 1 },
+  seek: { position: 'absolute', left: 0, right: 0, bottom: 0 },
 });

@@ -3,21 +3,18 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
-import { useStore } from '../localStore';
-import { toast } from '../toast';
 import { BOOT_SCRIPT, graphqlScript, LOGOUT_SCRIPT, restScript } from './scripts';
 
 export type IgResponse = { status: number; body: string; json?: any };
 
-type Mode = 'hidden' | 'login' | 'capture';
+type Mode = 'hidden' | 'login';
 
 type IgCtx = {
   loggedIn: boolean;
   userId: string | null;
   rest: (path: string, method?: 'GET' | 'POST', body?: Record<string, string>) => Promise<IgResponse>;
-  graphql: (name: string, docId: string, variables: string) => Promise<IgResponse>;
+  graphql: (name: string, variables: string) => Promise<IgResponse>;
   showLogin: () => void;
-  startCapture: () => void;
   logout: () => void;
 };
 
@@ -27,7 +24,7 @@ const TIMEOUT = 30000;
 
 /**
  * Keeps a logged-in instagram.com page alive in the background and runs requests inside it.
- * The same WebView is shown full screen for login and for capture mode.
+ * The same WebView is shown full screen only when you need to log in.
  */
 export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
   const web = useRef<any>(null);
@@ -36,8 +33,6 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
   const [loggedIn, setLoggedIn] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('hidden');
-  const [captureUrl, setCaptureUrl] = useState(HOME);
-  const { set } = useStore();
 
   const run = useCallback((build: (id: string) => string) => {
     const id = `r${++seq.current}`;
@@ -63,7 +58,7 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
     [run],
   );
   const graphql = useCallback<IgCtx['graphql']>(
-    (name, docId, variables) => run((id) => graphqlScript(id, name, docId, variables)),
+    (name, variables) => run((id) => graphqlScript(id, name, variables)),
     [run],
   );
 
@@ -85,17 +80,9 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
           pending.current.delete(msg.id);
           cb({ status: msg.status, body: msg.body });
         }
-      } else if (msg.type === 'captured') {
-        set((s) => ({
-          captured: {
-            ...s.captured,
-            [msg.name]: { name: msg.name, docId: msg.docId, variables: templatize(msg.variables), at: Date.now() },
-          },
-        }));
-        if (/like|save|share|send/i.test(msg.name)) toast(`Captured: ${msg.name}`);
       }
     },
-    [set],
+    [],
   );
 
   const value = useMemo<IgCtx>(
@@ -105,10 +92,6 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
       rest,
       graphql,
       showLogin: () => setMode('login'),
-      startCapture: () => {
-        setCaptureUrl(HOME + 'reels/');
-        setMode('capture');
-      },
       logout: () => {
         web.current?.injectJavaScript(LOGOUT_SCRIPT);
         setLoggedIn(false);
@@ -127,18 +110,11 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
       <Modal visible={visible} animationType="slide" onRequestClose={() => setMode('hidden')}>
         <SafeAreaView style={styles.sheet}>
           <View style={styles.bar}>
-            <Text style={styles.title}>
-              {mode === 'capture' ? 'Capture: like, save or share any post' : 'Log in to Instagram'}
-            </Text>
+            <Text style={styles.title}>Log in to Instagram</Text>
             <Pressable onPress={() => setMode('hidden')} hitSlop={12}>
               <Ionicons name="close" size={26} color="#fff" />
             </Pressable>
           </View>
-          {mode === 'capture' && (
-            <Text style={styles.hint}>
-              Tap like, save or share on any post here. The app learns Instagram's new request and uses it from now on.
-            </Text>
-          )}
           <View style={{ flex: 1 }}>{visible && renderWeb()}</View>
         </SafeAreaView>
       </Modal>
@@ -150,7 +126,7 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
     return (
       <WebView
         ref={web}
-        source={{ uri: mode === 'capture' ? captureUrl : HOME }}
+        source={{ uri: HOME }}
         injectedJavaScriptBeforeContentLoaded={BOOT_SCRIPT}
         onMessage={onMessage}
         sharedCookiesEnabled
@@ -165,27 +141,6 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
   }
 }
 
-/** Replace media ids in captured variables with a placeholder so the op can be replayed for any reel. */
-function templatize(variables: string): string {
-  try {
-    const v = JSON.parse(variables);
-    const walk = (o: any): any => {
-      if (Array.isArray(o)) return o.map(walk);
-      if (o && typeof o === 'object') {
-        const out: any = {};
-        for (const [k, val] of Object.entries(o)) {
-          out[k] = /media|post_id|^id$/i.test(k) && (typeof val === 'string' || typeof val === 'number') ? '__MEDIA__' : walk(val);
-        }
-        return out;
-      }
-      return o;
-    };
-    return JSON.stringify(walk(v));
-  } catch {
-    return variables;
-  }
-}
-
 export function useIg() {
   const c = useContext(Ctx);
   if (!c) throw new Error('useIg outside IgBridgeProvider');
@@ -197,5 +152,4 @@ const styles = StyleSheet.create({
   sheet: { flex: 1, backgroundColor: '#000' },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14 },
   title: { color: '#fff', fontSize: 17, fontWeight: '700', flex: 1 },
-  hint: { color: '#aaa', fontSize: 13, paddingHorizontal: 14, paddingBottom: 10 },
 });

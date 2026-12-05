@@ -3,7 +3,7 @@
  * Everything talks back to the app with window.ReactNativeWebView.postMessage.
  */
 
-/** Injected before every page load: auth watcher + capture of Instagram's own GraphQL calls. */
+/** Injected before every page load: tells the app whether the user is logged in. */
 export const BOOT_SCRIPT = `
 (function () {
   if (window.__reeler) return;
@@ -17,24 +17,6 @@ export const BOOT_SCRIPT = `
   setInterval(report, 1500);
   document.addEventListener('DOMContentLoaded', report);
 
-  // Capture: remember every GraphQL mutation instagram.com itself sends (like, save, share...).
-  function inspect(url, body) {
-    try {
-      if (!url || String(url).indexOf('/graphql') === -1 || typeof body !== 'string') return;
-      var p = new URLSearchParams(body);
-      var name = p.get('fb_api_req_friendly_name');
-      var docId = p.get('doc_id');
-      if (name && docId) post({ type: 'captured', name: name, docId: docId, variables: p.get('variables') || '{}' });
-    } catch (e) {}
-  }
-  var of = window.fetch;
-  window.fetch = function (input, init) {
-    try { inspect(typeof input === 'string' ? input : input && input.url, init && init.body); } catch (e) {}
-    return of.apply(this, arguments);
-  };
-  var oo = XMLHttpRequest.prototype.open, os = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.open = function (m, u) { this.__u = u; return oo.apply(this, arguments); };
-  XMLHttpRequest.prototype.send = function (b) { inspect(this.__u, b); return os.apply(this, arguments); };
 })();
 true;
 `;
@@ -69,7 +51,7 @@ true;
 }
 
 /** GraphQL call the same way instagram.com does it (tokens read from the live page). */
-export function graphqlScript(id: string, name: string, docId: string, variables: string) {
+export function graphqlScript(id: string, name: string, variables: string, docIdFallback = '') {
   return `
 (function () {
   var post = function (o) { window.ReactNativeWebView.postMessage(JSON.stringify(o)); };
@@ -83,11 +65,24 @@ export function graphqlScript(id: string, name: string, docId: string, variables
     var lsd = read(function () { return R('LSD').token; }, /"LSD",\\[\\],\\{"token":"([^"]+)"/);
     var csrf = (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || '';
     if (!actor || !dtsg) return { status: 0, body: 'TOKENS_MISSING' };
+    // Instagram's current request id for this operation, read from the page's own modules.
+    var mod = ${JSON.stringify(name)} + '_instagramRelayOperation';
+    var docId = read(function () { return R(mod); });
+    if (!docId && window.requireLazy) {
+      // Not loaded on this page yet: ask Instagram's module loader for it.
+      docId = await new Promise(function (res) {
+        var t = setTimeout(function () { res(null); }, 6000);
+        try { window.requireLazy([mod], function (m) { clearTimeout(t); res(m ? String(m) : null); }); }
+        catch (e) { clearTimeout(t); res(null); }
+      });
+    }
+    docId = docId || ${JSON.stringify(docIdFallback)};
+    if (!docId) return { status: 0, body: 'DOC_ID_MISSING' };
     var body = new URLSearchParams({
       av: actor, __a: '1', __comet_req: '7', fb_dtsg: dtsg, lsd: lsd || '',
       fb_api_caller_class: 'RelayModern', fb_api_req_friendly_name: ${JSON.stringify(name)},
       server_timestamps: 'true', variables: ${JSON.stringify(variables)}.split('__ACTOR__').join(actor),
-      doc_id: ${JSON.stringify(docId)}
+      doc_id: docId
     });
     var res = await fetch('/api/graphql', {
       method: 'POST', credentials: 'include', body: body.toString(),

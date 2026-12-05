@@ -7,7 +7,9 @@ import { ReelFeed } from '../../components/ReelFeed';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { ShareSheet } from '../../components/ShareSheet';
 import { downloadReel } from '../../lib/downloadReel';
-import { setLike, setSaved, shareToThread } from '../../lib/instagram/api';
+import * as Clipboard from 'expo-clipboard';
+import { setLike, setSaved, shareToUser } from '../../lib/instagram/api';
+import { errorLogText } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
 import { clearSaved, loadCache, patchSaved, refreshSaved, removeSavedLocally, useSaved } from '../../lib/instagram/savedFeed';
 import { useStore } from '../../lib/localStore';
@@ -67,12 +69,12 @@ export default function SavedScreen() {
   const unwatchedCount = saved.reels.filter((r) => !state.watched[r.id]).length;
 
   async function unsave(r: Reel, quiet = false) {
-    const ok = await setSaved(ig, state.captured, r.id, false);
+    const ok = await setSaved(ig, r.id, false);
     if (ok) {
       setUnsaved((u) => ({ ...u, [r.id]: true }));
       removeSavedLocally(r.id);
       if (!quiet) toast('Removed from Instagram Saved');
-    } else toast('Could not unsave. Try capture mode (⚡).');
+    } else toast('Could not unsave on Instagram');
     return ok;
   }
 
@@ -87,15 +89,15 @@ export default function SavedScreen() {
       onLike: async () => {
         const next = !r.hasLiked;
         patchSaved(r.id, { hasLiked: next, likeCount: (r.likeCount ?? 0) + (next ? 1 : -1) });
-        const ok = await setLike(ig, state.captured, r.id, next);
+        const ok = await setLike(ig, r.id, next);
         if (!ok) {
           patchSaved(r.id, { hasLiked: r.hasLiked, likeCount: r.likeCount });
-          toast('Like failed. Open capture mode (⚡) and like any post once.');
+          toast('Like did not reach Instagram');
         }
       },
       onSave: async () => {
         if (unsaved[r.id]) {
-          const ok = await setSaved(ig, state.captured, r.id, true);
+          const ok = await setSaved(ig, r.id, true);
           if (ok) {
             setUnsaved((u) => {
               const n = { ...u };
@@ -103,7 +105,7 @@ export default function SavedScreen() {
               return n;
             });
             toast('Saved again');
-          } else toast('Could not save. Try capture mode (⚡).');
+          } else toast('Could not save on Instagram');
         } else unsave(r);
       },
       onShare: () => setShareReel(r),
@@ -113,8 +115,8 @@ export default function SavedScreen() {
         setDownloading(r.id);
         try {
           await downloadReel(r);
-          toast('Downloaded to Offline');
-          if (state.removeAfterDownload) await unsave(r, true);
+          const removed = await unsave(r, true);
+          toast(removed ? 'Downloaded to Offline and removed from Saved' : 'Downloaded to Offline');
         } catch (e: any) {
           toast(e?.message ?? 'Download failed');
         } finally {
@@ -125,7 +127,7 @@ export default function SavedScreen() {
       };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byId, ig, state.captured, state.removeAfterDownload, unsaved, downloading, set],
+    [byId, ig, unsaved, downloading, set],
   );
 
   if (!ig.loggedIn && saved.reels.length === 0) {
@@ -155,24 +157,29 @@ export default function SavedScreen() {
         <ReelFeed reels={feed} actionsFor={actionsFor} focused={focused && !shareReel} />
       )}
       <ScreenHeader
-        title="Saved Reels"
+        title="Saved"
         subtitle={subtitle}
+        onLongPress={() => Clipboard.setStringAsync(errorLogText()).then(() => toast('Error log copied'))}
         right={
           <>
-            <Pressable
-              style={[styles.pill, state.shuffle && styles.pillOn]}
-              onPress={() => {
-                setSeed(Date.now() % 2147483647);
-                set((s) => ({ shuffle: !s.shuffle }));
-                toast(state.shuffle ? 'Newest saved first' : 'Shuffle on');
-              }}
-            >
-              <Ionicons name="shuffle" size={18} color={state.shuffle ? '#000' : '#fff'} />
-              <Text style={[styles.pillText, state.shuffle && { color: '#000' }]}>Shuffle</Text>
-            </Pressable>
-            <Pressable onPress={ig.startCapture} hitSlop={8}>
-              <Ionicons name="flash-outline" size={24} color="#fff" />
-            </Pressable>
+            <View style={styles.seg}>
+              {(['newest', 'shuffle'] as const).map((m) => {
+                const on = (m === 'shuffle') === state.shuffle;
+                return (
+                  <Pressable
+                    key={m}
+                    style={[styles.segBtn, on && styles.segOn]}
+                    onPress={() => {
+                      if (m === 'shuffle') setSeed(Date.now() % 2147483647); // new order on every tap
+                      set({ shuffle: m === 'shuffle' });
+                    }}
+                  >
+                    <Ionicons name={m === 'shuffle' ? 'shuffle' : 'time-outline'} size={15} color={on ? '#000' : '#fff'} />
+                    <Text style={[styles.segText, on && { color: '#000' }]}>{m === 'shuffle' ? 'Shuffle' : 'Newest'}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
             <Pressable onPress={() => (ig.loggedIn ? refreshSaved(ig) : ig.showLogin())} hitSlop={8}>
               <Ionicons name="refresh" size={24} color="#fff" />
             </Pressable>
@@ -194,11 +201,20 @@ export default function SavedScreen() {
         reel={shareReel}
         onClose={() => setShareReel(null)}
         onSend={async (t, remove) => {
-          if (!shareReel) return;
-          const ok = await shareToThread(ig, state.captured, shareReel.id, t.threadId);
-          if (!ok) return toast('Send failed. Try capture mode (⚡): share any post once.');
+          if (!shareReel) return false;
+          try {
+            const ok = await shareToUser(ig, shareReel.id, t.username);
+            if (!ok) {
+              toast('Send failed');
+              return false;
+            }
+          } catch (e: any) {
+            toast(e?.message ?? 'Send failed');
+            return false;
+          }
           toast(`Sent to ${t.label}`);
           if (remove) await unsave(shareReel, true);
+          return true;
         }}
       />
     </View>
@@ -206,7 +222,8 @@ export default function SavedScreen() {
 }
 
 const styles = StyleSheet.create({
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(60,60,60,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
-  pillOn: { backgroundColor: '#fff' },
-  pillText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  seg: { flexDirection: 'row', backgroundColor: 'rgba(40,40,40,0.85)', borderRadius: 18, padding: 3 },
+  segBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 15 },
+  segOn: { backgroundColor: '#fff' },
+  segText: { color: '#fff', fontWeight: '700', fontSize: 13 },
 });

@@ -1,21 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { Note, Reel, ShareTarget } from './types';
-
-export type CapturedOp = { name: string; docId: string; variables: string; at: number };
+import { migrateOldData } from './migrate';
+import type { Note, Reel } from './types';
 
 type State = {
   liked: Record<string, Reel>; // offline likes
   saved: Record<string, Reel>; // offline bookmarks
   watched: Record<string, number>; // instagram media pk -> time watched
   notes: Note[];
-  shareTargets: ShareTarget[];
   removeAfterShare: boolean;
-  removeAfterDownload: boolean;
   muted: boolean;
   shuffle: boolean;
   offlineAlbum: string | null; // album id, null = all videos
-  captured: Record<string, CapturedOp>; // graphql ops captured from instagram.com
+  migrated: boolean;
 };
 
 const DEFAULT: State = {
@@ -23,13 +20,11 @@ const DEFAULT: State = {
   saved: {},
   watched: {},
   notes: [],
-  shareTargets: [],
   removeAfterShare: true,
-  removeAfterDownload: true,
   muted: false,
   shuffle: false,
   offlineAlbum: null,
-  captured: {},
+  migrated: false,
 };
 
 const KEY = 'phonereeler:state:v2';
@@ -49,8 +44,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
-      .then((raw) => {
-        if (raw) setState({ ...DEFAULT, ...JSON.parse(raw) });
+      .then(async (raw) => {
+        let s: State = raw ? { ...DEFAULT, ...JSON.parse(raw) } : DEFAULT;
+        // One time: bring back notes, likes and watch history saved by the old version of the app.
+        if (!s.migrated) {
+          const old = await migrateOldData().catch(() => null);
+          s = {
+            ...s,
+            migrated: true,
+            notes: mergeById([...s.notes, ...(old?.notes ?? [])]),
+            watched: { ...(old?.watched ?? {}), ...s.watched },
+            liked: { ...(old?.liked ?? {}), ...s.liked },
+            saved: { ...(old?.saved ?? {}), ...s.saved },
+            muted: old?.muted ?? s.muted,
+          };
+          AsyncStorage.setItem(KEY, JSON.stringify(s)).catch(() => {});
+        }
+        setState(s);
       })
       .catch(() => {})
       .finally(() => setReady(true));
@@ -91,4 +101,9 @@ export async function cacheSet(key: string, value: unknown) {
   try {
     await AsyncStorage.setItem(key, JSON.stringify(value));
   } catch {}
+}
+
+function mergeById(notes: Note[]) {
+  const seen = new Set<string>();
+  return notes.filter((n) => (seen.has(n.id) ? false : (seen.add(n.id), true))).sort((a, b) => b.createdAt - a.createdAt);
 }

@@ -16,3 +16,12 @@ Expo SDK 58 app: Offline, Saved (Instagram), Notes and Library tabs.
 3. Builds → Build from GitHub → Android, profile **preview** → download the APK.
 
 Code: `src/app` (screens), `src/components`, `src/lib` (storage, download, extract), `src/lib/instagram` (WebView bridge, API, capture).
+
+## 1.2
+- No capture mode: like/save use Instagram's own requests (ids read from the logged-in page), web endpoints as backup.
+- Send goes straight to Selena Gomez (Movies & series) and Garena Free Fire India (To do & explore).
+- Download always removes the reel from Saved.
+- Shuffle | Newest switch; Instagram-style player (tap to pause, mute button above play, lower right-side buttons).
+- Old notes, likes and watch history are imported from the first version's storage.
+- In-app updates (expo-updates): every push to main publishes an update via `.eas/workflows/publish-update.yml`; installed preview builds pick it up on launch, data kept.
+- Long-press the "Saved" title to copy the Instagram error log.

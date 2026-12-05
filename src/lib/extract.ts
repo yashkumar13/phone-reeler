@@ -9,11 +9,15 @@ export async function readOnScreenText(
   videoUri: string,
   durationSec: number,
   onProgress?: (done: number, total: number) => void,
+  atSec = 0,
 ): Promise<string> {
   if (!isSupported) throw new Error('Text reading is not supported on this phone');
   const dur = Math.max(1, durationSec || 15);
-  const count = Math.min(10, Math.max(4, Math.round(dur / 3)));
-  const times = Array.from({ length: count }, (_, i) => Math.round(((i + 0.5) * dur * 1000) / count));
+  const count = Math.min(8, Math.max(3, Math.round(dur / 4)));
+  // First the exact frame you paused on, then frames spread over the reel (skipping the black first 0.5s).
+  const spread = Array.from({ length: count }, (_, i) => Math.round(((i + 0.5) * dur * 1000) / count));
+  const first = Math.max(500, Math.round(atSec * 1000));
+  const times = [first, ...spread.filter((t) => t >= 500 && Math.abs(t - first) > 700)];
 
   const seen = new Set<string>();
   const lines: string[] = [];

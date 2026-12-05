@@ -20,7 +20,7 @@ export type ReelActions = {
   onWatched?: () => void;
 };
 
-export function ReelItem({ reel, active, height, actions }: { reel: Reel; active: boolean; height: number; actions: ReelActions }) {
+export function ReelItem({ reel, active, height, actions, holdPause = false }: { reel: Reel; active: boolean; height: number; actions: ReelActions; holdPause?: boolean }) {
   const { state, set } = useStore();
   const [paused, setPaused] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -54,9 +54,10 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
   }, [player, state.muted]);
 
   useEffect(() => {
-    if (active && !paused) player.play();
+    // holdPause (Extract sheet open) pauses in place without unloading, so nothing restarts.
+    if (active && !paused && !holdPause) player.play();
     else player.pause();
-  }, [active, paused, player]);
+  }, [active, paused, player, holdPause]);
 
   useEffect(() => {
     if (!active) setPaused(false);

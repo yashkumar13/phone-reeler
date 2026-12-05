@@ -19,7 +19,7 @@ type Props = {
 export function ReelFeed({ reels, actionsFor, onEndReached, focused, onActiveChange }: Props) {
   const [height, setHeight] = useState(0);
   const [active, setActive] = useState(0);
-  const [extract, setExtract] = useState<{ reel: Reel; player: VideoPlayer } | null>(null);
+  const [extract, setExtract] = useState<{ reel: Reel; player: VideoPlayer; atSec: number } | null>(null);
 
   const cbRef = useRef(onActiveChange);
   cbRef.current = onActiveChange;
@@ -36,8 +36,12 @@ export function ReelFeed({ reels, actionsFor, onEndReached, focused, onActiveCha
       <ReelItem
         reel={item}
         height={height}
-        active={focused && !extract && index === active}
-        actions={{ ...actionsFor(item), onExtract: (player) => setExtract({ reel: item, player }) }}
+        active={focused && index === active}
+        holdPause={!!extract}
+        actions={{ ...actionsFor(item), onExtract: (player) => {
+          player.pause();
+          setExtract({ reel: item, player, atSec: player.currentTime || 0 });
+        } }}
       />
     ),
     [height, active, focused, actionsFor, extract],
@@ -64,7 +68,7 @@ export function ReelFeed({ reels, actionsFor, onEndReached, focused, onActiveCha
           decelerationRate="fast"
         />
       )}
-      <ExtractSheet reel={extract?.reel ?? null} player={extract?.player ?? null} onClose={() => setExtract(null)} />
+      <ExtractSheet reel={extract?.reel ?? null} player={extract?.player ?? null} atSec={extract?.atSec ?? 0} onClose={() => setExtract(null)} />
     </View>
   );
 }

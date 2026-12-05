@@ -16,7 +16,7 @@ import type { Reel } from '../lib/types';
  * Pulls notes out of a reel from three places: the caption, the text shown on screen (OCR over many
  * frames) and what is said (speech recognition while the reel plays out loud).
  */
-export function ExtractSheet({ reel, player, onClose }: { reel: Reel | null; player: VideoPlayer | null; onClose: () => void }) {
+export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel | null; player: VideoPlayer | null; atSec?: number; onClose: () => void }) {
   const { state, set } = useStore();
   const ig = useIg();
   const [lang, setLang] = useState<'en-US' | 'hi-IN'>('en-US');
@@ -53,7 +53,7 @@ export function ExtractSheet({ reel, player, onClose }: { reel: Reel | null; pla
     if (!reel) return;
     setOcrBusy(true);
     try {
-      const out = await readOnScreenText(reel.uri, player?.duration ?? 0, (d, t) => setOcrProgress(`${d}/${t}`));
+      const out = await readOnScreenText(reel.uri, player?.duration ?? 0, (d, t) => setOcrProgress(`${d}/${t}`), atSec);
       setScreen(out);
       if (!out) toast('No text found on screen');
     } catch (e: any) {

@@ -120,10 +120,12 @@ export async function fetchMediaInfo(ig: Ig, mediaId: string): Promise<Reel | nu
 
 const userIds = new Map<string, string>();
 const ALT_USERNAMES: Record<string, string[]> = { freefireindiaofficial: ['indiaofficialfreefire'] };
+/** Ids known for certain (the first app had Selena's built in), so no lookup is needed. */
+const KNOWN_IDS: Record<string, string> = { selenagomez: '460563723' };
 
 /** Instagram user id for a username: profile lookup, then Instagram search, then known alternate handles. */
 export async function userIdFor(ig: Ig, username: string): Promise<string> {
-  const hit = userIds.get(username) ?? (await cacheGet<string>(`phonereeler:uid:${username}`));
+  const hit = KNOWN_IDS[username] ?? userIds.get(username) ?? (await cacheGet<string>(`phonereeler:uid:${username}`));
   if (hit) return hit;
   const errs: string[] = [];
   for (const name of [username, ...(ALT_USERNAMES[username] ?? [])]) {
@@ -206,7 +208,7 @@ export async function shareToUser(ig: Ig, mediaId: string, username: string, dis
     offline_threading_id: `${Date.now()}${Math.floor(Math.random() * 1e6)}`,
     action: 'send_item',
   };
-  const thread = await threadFor(ig, username, displayName);
+  const thread = KNOWN_IDS[username] ? null : await threadFor(ig, username, displayName);
   let target: Record<string, string> | null = thread ? { thread_ids: JSON.stringify([thread.threadId]) } : null;
   if (!target) {
     const uid = await userIdFor(ig, username); // throws "Could not find" if both lookups fail

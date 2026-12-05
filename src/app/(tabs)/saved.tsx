@@ -276,11 +276,12 @@ export default function SavedScreen() {
           try {
             const ok = await shareToUser(ig, shareReel.id, t.username, t.name);
             if (!ok) {
-              toast('Send failed');
+              showFailure(`Send to ${t.label}`);
               return false;
             }
           } catch (e: any) {
-            toast(e?.message ?? 'Send failed');
+            logError('share', e?.message ?? 'Send failed');
+            showFailure(`Send to ${t.label}`);
             return false;
           }
           toast(`Sent to ${t.label}`);

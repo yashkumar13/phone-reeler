@@ -6,6 +6,7 @@ import type { VideoPlayer } from 'expo-video';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { buildNote, readOnScreenText } from '../lib/extract';
+import { AudioDecoder } from '../../modules/audio-decoder';
 import { fetchAudioTrack, fetchInstagramCaptions } from '../lib/instagram/api';
 import { useIg } from '../lib/instagram/IgBridge';
 import { useStore } from '../lib/localStore';
@@ -22,6 +23,7 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
   const [lang, setLang] = useState<'en-US' | 'hi-IN'>('en-US');
   const [audioBusy, setAudioBusy] = useState(false);
   const fileMode = useRef(false);
+  const fileJob = useRef<{ uri: string; onDevice: boolean } | null>(null);
   const [screen, setScreen] = useState('');
   const [speech, setSpeech] = useState('');
   const [interim, setInterim] = useState('');
@@ -83,8 +85,14 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
   useSpeechRecognitionEvent('error', (e) => {
     if (fileMode.current) {
       fileMode.current = false;
+      const job = fileJob.current;
+      if (job && !job.onDevice) {
+        // Online recognizer refused the file: try the phone's on-device recognizer once.
+        startFile(job.uri, true);
+        return;
+      }
       setAudioBusy(false);
-      toast('No captions on this reel. Listening to it instead…');
+      toast(`Couldn't transcribe the audio (${e.message || e.error}). Using the mic instead…`);
       startListening();
       return;
     }
@@ -107,32 +115,41 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
         return;
       }
     } catch {}
-    // 2) No captions: try on-device transcription of the audio track, else listen through the mic.
+    // 2) No captions: decode the reel's own audio track on the phone and transcribe that file (no mic).
     try {
+      if (!AudioDecoder) throw new Error('needs the new APK');
       const track = await fetchAudioTrack(ig, reel.id);
       if (!track) throw new Error('No separate audio track for this reel');
-      const file = await FileSystem.downloadAsync(track.url, `${FileSystem.cacheDirectory}audio_${reel.id}.m4a`);
-      if (file.status !== 200) throw new Error(`Audio download failed (${file.status})`);
+      const m4a = await FileSystem.downloadAsync(track.url, `${FileSystem.cacheDirectory}audio_${reel.id}.m4a`);
+      if (m4a.status !== 200) throw new Error(`Audio download failed (${m4a.status})`);
+      const wav = await AudioDecoder.toWav16kMono(m4a.uri, `${FileSystem.cacheDirectory}audio_${reel.id}.wav`);
       const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!perm.granted) throw new Error('Speech permission needed');
-      fileMode.current = true;
+      startFile(wav, false);
+    } catch (e: any) {
+      fileMode.current = false;
+      setAudioBusy(false);
+      toast(`No captions, and the audio couldn't be read (${e?.message ?? 'error'}). Using the mic instead…`);
+      startListening();
+    }
+  }
+
+  function startFile(uri: string, onDevice: boolean) {
+    fileJob.current = { uri, onDevice };
+    fileMode.current = true;
+    try {
       ExpoSpeechRecognitionModule.start({
         lang,
         interimResults: true,
         continuous: true,
         addsPunctuation: true,
-        requiresOnDeviceRecognition: true,
-        audioSource: {
-          uri: file.uri,
-          audioChannels: track.channels ?? 2,
-          sampleRate: track.sampleRate ?? 44100,
-          audioEncoding: AudioEncodingAndroid.ENCODING_PCM_16BIT,
-        },
+        requiresOnDeviceRecognition: onDevice,
+        audioSource: { uri, audioChannels: 1, sampleRate: 16000, audioEncoding: AudioEncodingAndroid.ENCODING_PCM_16BIT },
       });
     } catch (e: any) {
       fileMode.current = false;
       setAudioBusy(false);
-      toast('No captions on this reel. Listening to it instead…');
+      toast(`Couldn't start transcription (${e?.message ?? e}). Using the mic instead…`);
       startListening();
     }
   }
@@ -213,7 +230,7 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
             )}
             <Chip
               icon={listening ? 'stop-circle-outline' : 'mic-outline'}
-              label={listening ? 'Stop' : 'Listen'}
+              label={listening ? 'Stop' : 'Listen (mic)'}
               active={listening}
               onPress={listening ? stopListening : startListening}
             />

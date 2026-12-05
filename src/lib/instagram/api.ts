@@ -133,12 +133,39 @@ const uuid = () =>
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
 
-/** Send a reel to someone's DMs by username. */
+/** Find the existing DM chat with this username in the inbox (pages through recent chats). */
+async function threadFor(ig: Ig, username: string): Promise<{ threadId: string; userId?: string } | null> {
+  const key = `phonereeler:thread:${username}`;
+  const cached = await cacheGet<{ threadId: string; userId?: string }>(key);
+  if (cached) return cached;
+  let cursor: string | undefined;
+  for (let page = 0; page < 6; page++) {
+    const r = await ig.rest(
+      `/api/v1/direct_v2/inbox/?persistentBadging=true&limit=50&thread_message_limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+    );
+    const threads: any[] = r.json?.inbox?.threads ?? [];
+    if (!threads.length) {
+      logError('share', `inbox page ${page}: ${r.status} ${r.body.slice(0, 150)}`);
+      break;
+    }
+    for (const t of threads) {
+      const u = (t.users ?? []).find((x: any) => x.username?.toLowerCase() === username.toLowerCase());
+      if (u) {
+        const hit = { threadId: String(t.thread_id), userId: String(u.pk_id ?? u.pk ?? u.id ?? '') || undefined };
+        cacheSet(key, hit);
+        return hit;
+      }
+    }
+    if (!r.json?.inbox?.has_older) break;
+    cursor = r.json.inbox.oldest_cursor;
+  }
+  return null;
+}
+
+/** Send a reel into your chat with someone: existing DM thread first, then by their user id. */
 export async function shareToUser(ig: Ig, mediaId: string, username: string) {
-  const uid = await userIdFor(ig, username);
   const ctx = uuid();
-  const body = {
-    recipient_users: JSON.stringify([[uid]]),
+  const base = {
     media_id: mediaId,
     send_attribution: 'reels_tab',
     client_context: ctx,
@@ -146,11 +173,17 @@ export async function shareToUser(ig: Ig, mediaId: string, username: string) {
     offline_threading_id: `${Date.now()}${Math.floor(Math.random() * 1e6)}`,
     action: 'send_item',
   };
+  const thread = await threadFor(ig, username);
+  let target: Record<string, string> | null = thread ? { thread_ids: JSON.stringify([thread.threadId]) } : null;
+  if (!target) {
+    const uid = await userIdFor(ig, username); // throws "Could not find" if both lookups fail
+    target = { recipient_users: JSON.stringify([[uid]]) };
+  }
   for (const path of [
     '/api/v1/direct_v2/threads/broadcast/media_share/?media_type=video',
     '/api/v1/direct_v2/threads/broadcast/clip_share/',
   ]) {
-    const r = await ig.rest(path, 'POST', body);
+    const r = await ig.rest(path, 'POST', { ...base, ...target });
     if (ok(r)) return true;
     logError('share', `${path}: ${r.status} ${r.body.slice(0, 200)}`);
   }

@@ -1,5 +1,6 @@
 import * as Updates from 'expo-updates';
 import { toast } from './toast';
+import { UPDATE_VERSION } from './version';
 
 /** Check for an in-app update on launch and apply it right away, so one reopen is enough. */
 export async function applyUpdateNow() {
@@ -16,7 +17,7 @@ export async function applyUpdateNow() {
 export function versionLabel() {
   const id = Updates.updateId ? Updates.updateId.slice(0, 8) : 'built-in';
   const when = Updates.createdAt ? Updates.createdAt.toLocaleString() : '';
-  return `Update ${id}${when ? ` · ${when}` : ''}`;
+  return `Version ${UPDATE_VERSION} · update ${id}${when ? ` · ${when}` : ''}`;
 }
 
 /** Manual "Check for updates": installs one if there is one, and says exactly what happened. */

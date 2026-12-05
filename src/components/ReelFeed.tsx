@@ -36,8 +36,9 @@ export function ReelFeed({ reels, actionsFor, onEndReached, focused, onActiveCha
       <ReelItem
         reel={item}
         height={height}
-        active={focused && index === active}
-        holdPause={!!extract}
+        active={index === active}
+        // Leaving the tab or opening Extract pauses in place; the reel stays loaded and resumes where it was.
+        holdPause={!focused || !!extract}
         actions={{ ...actionsFor(item), onExtract: (player) => {
           player.pause();
           setExtract({ reel: item, player, atSec: player.currentTime || 0 });

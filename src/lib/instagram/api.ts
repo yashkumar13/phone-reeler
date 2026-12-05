@@ -129,6 +129,16 @@ export async function userIdFor(ig: Ig, username: string): Promise<string> {
   if (hit) return hit;
   const errs: string[] = [];
   for (const name of [username, ...(ALT_USERNAMES[username] ?? [])]) {
+    // Profile page HTML still carries the id even where the old /api/v1 lookups now 404.
+    const h = await ig.rest(`/${encodeURIComponent(name)}/`);
+    const m = h.body.match(/profilePage_(\d+)/) ?? h.body.match(/"profile_id":"(\d+)"/) ??
+      h.body.match(/"owner":\{"id":"(\d+)"/) ?? h.body.match(/"user_id":"(\d+)"/);
+    if (h.status === 200 && m) {
+      userIds.set(username, m[1]);
+      cacheSet(`phonereeler:uid:${username}`, m[1]);
+      return m[1];
+    }
+    errs.push(`page @${name}: ${h.status}`);
     const p = await ig.rest(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(name)}`);
     let id: string | undefined = p.json?.data?.user?.id;
     if (!id) {
@@ -175,6 +185,7 @@ async function threadFor(ig: Ig, username: string, displayName?: string): Promis
       const inbox = r.json?.inbox;
       const threads: any[] = inbox?.threads ?? [];
       if (!threads.length) {
+        if (r.status === 404) { logError('share', `inbox api gone (404)`); return null; }
         if (page === 0) logError('share', `${src.split('?')[0]} ${src.includes('folder') ? src.match(/folder=\d/)?.[0] : ''}: ${r.status} ${r.body.slice(0, 150)}`);
         break;
       }
@@ -208,12 +219,15 @@ export async function shareToUser(ig: Ig, mediaId: string, username: string, dis
     offline_threading_id: `${Date.now()}${Math.floor(Math.random() * 1e6)}`,
     action: 'send_item',
   };
-  const thread = KNOWN_IDS[username] ? null : await threadFor(ig, username, displayName);
-  let target: Record<string, string> | null = thread ? { thread_ids: JSON.stringify([thread.threadId]) } : null;
-  if (!target) {
-    const uid = await userIdFor(ig, username); // throws "Could not find" if both lookups fail
+  let target: Record<string, string> | null = null;
+  try {
+    const uid = await userIdFor(ig, username);
     target = { recipient_users: JSON.stringify([[uid]]) };
+  } catch {
+    const thread = await threadFor(ig, username, displayName);
+    if (thread) target = { thread_ids: JSON.stringify([thread.threadId]) };
   }
+  if (!target) return false;
   for (const path of [
     '/api/v1/direct_v2/threads/broadcast/media_share/?media_type=video',
     '/api/v1/direct_v2/threads/broadcast/clip_share/',

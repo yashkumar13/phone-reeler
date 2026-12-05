@@ -8,6 +8,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { ShareSheet } from '../../components/ShareSheet';
 import { downloadReel } from '../../lib/downloadReel';
 import * as Clipboard from 'expo-clipboard';
+import { Linking } from 'react-native';
 import { fetchMediaInfo, roundedId, setLike, setSaved, shareToUser } from '../../lib/instagram/api';
 import { errorLogText, lastError, logError } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
@@ -274,10 +275,16 @@ export default function SavedScreen() {
         onSend={async (t, remove) => {
           if (!shareReel) return false;
           try {
-            const ok = await shareToUser(ig, shareReel.id, t.username, t.name);
+            let ok = false;
+            try { ok = await shareToUser(ig, shareReel.id, t.username, t.name); } catch (e: any) { logError('share', e?.message ?? 'Send failed'); }
             if (!ok) {
-              showFailure(`Send to ${t.label}`);
-              return false;
+              // Instagram blocked the direct send: copy the reel link and open that chat in the Instagram app.
+              const link = shareReel.code ? `https://www.instagram.com/reel/${shareReel.code}/` : '';
+              if (link) await Clipboard.setStringAsync(link);
+              await Linking.openURL(`https://ig.me/m/${t.username}`);
+              toast('Link copied. Paste it in the chat and send');
+              if (remove) await unsave(shareReel, true);
+              return true;
             }
           } catch (e: any) {
             logError('share', e?.message ?? 'Send failed');

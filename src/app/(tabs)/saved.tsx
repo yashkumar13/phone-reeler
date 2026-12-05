@@ -62,10 +62,13 @@ export default function SavedScreen() {
   // Built once, then only appended to as more of the index loads, so it never jumps or runs dry.
   const [queue, setQueue] = useState<string[]>([]);
   const [active, setActive] = useState(0);
+  const [startAnyway, setStartAnyway] = useState(false);
+  // Shuffle waits for the WHOLE saved list (first run only), so the very first reel can be any of them.
+  const waitingForAll = state.shuffle && !saved.complete && !startAnyway;
   const builtFor = useRef<string>('');
 
   useEffect(() => {
-    if (!ready || saved.reels.length === 0) return;
+    if (!ready || saved.reels.length === 0 || waitingForAll) return;
     const key = `${state.shuffle}:${seed}`;
     const unwatched = [...new Set(saved.reels.filter((r) => !watchedRef.current[r.id] && !watchedRef.current[roundedId(r.id)]).map((r) => r.id))];
     if (builtFor.current !== key) {
@@ -86,7 +89,7 @@ export default function SavedScreen() {
       return [...q, ...extra];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, saved.version, state.shuffle, seed]);
+  }, [ready, saved.version, state.shuffle, seed, waitingForAll]);
 
   const byIdAll = useMemo(() => new Map(saved.reels.map((r) => [r.id, r])), [saved.reels]);
   const lastSeen = useRef(new Map<string, Reel>());
@@ -195,7 +198,16 @@ export default function SavedScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
-      {feed.length === 0 ? (
+      {waitingForAll ? (
+        <CenterMessage
+          loading={saved.loading}
+          icon="shuffle"
+          title="Loading all your saved reels"
+          body={`${saved.reels.length} loaded so far. Shuffle starts once the whole list is in, so any reel can come first. This only happens once.${saved.error ? `\n\n⚠ ${saved.error}` : ''}`}
+          action="Start now with what's loaded"
+          onAction={() => setStartAnyway(true)}
+        />
+      ) : feed.length === 0 ? (
         <CenterMessage
           loading={saved.loading}
           icon="checkmark-done"

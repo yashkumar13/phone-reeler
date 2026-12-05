@@ -80,7 +80,7 @@ export async function refreshSaved(ig: Ig, opts: { full?: boolean } = {}) {
         emit({ reels: merged, version: s.version + 1, progress: `Loading saved… ${seenNow.size}` });
         persist();
       } else if (newOnPage === 0) break; // reached reels we already have
-      if (maxId) await sleep(full ? 600 : 400);
+      if (maxId) await sleep(full ? 250 : 300);
     } while (maxId);
 
     if (full) {

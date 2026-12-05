@@ -72,13 +72,18 @@ export async function fetchAudioTrack(ig: Ig, mediaId: string): Promise<AudioTra
   const xml: string | undefined = r.json?.items?.[0]?.video_dash_manifest;
   if (!xml) return null;
   const sets = xml.split(/<AdaptationSet/i).slice(1);
-  const audio = sets.find((a) => /contentType="audio"|mimeType="audio/i.test(a));
+  const audio = sets.find((a) => /contentType="audio"|mimeType="audio\//i.test(a.slice(0, 600)));
   if (!audio) return null;
-  const url = audio.match(/<BaseURL>([^<]+)<\/BaseURL>/i)?.[1]?.replace(/&amp;/g, '&');
+  const url = audio.match(/<BaseURL>([^<]+)<\/BaseURL>/i)?.[1]
+    ?.replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .trim();
   if (!url) return null;
   const rate = audio.match(/audioSamplingRate="(\d+)"/i)?.[1];
   const ch = audio.match(/AudioChannelConfiguration[^>]*value="(\d+)"/i)?.[1];
-  return { url, sampleRate: rate ? Number(rate) : undefined, channels: ch ? Number(ch) : undefined };
+  return { url, sampleRate: Number(rate) || 44100, channels: Number(ch) || 2 };
 }
 
 /** Fresh details (and a fresh, unexpired video link) for one reel. */

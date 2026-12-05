@@ -1,4 +1,5 @@
 import { logError } from '../errorLog';
+import { cacheGet, cacheSet } from '../localStore';
 import type { Reel } from '../types';
 import type { IgResponse } from './IgBridge';
 
@@ -98,19 +99,32 @@ export async function fetchMediaInfo(ig: Ig, mediaId: string): Promise<Reel | nu
 }
 
 const userIds = new Map<string, string>();
+const ALT_USERNAMES: Record<string, string[]> = { freefireindiaofficial: ['indiaofficialfreefire'] };
 
-/** Instagram user id for a username (cached). */
-export async function userIdFor(ig: Ig, username: string) {
-  const hit = userIds.get(username);
+/** Instagram user id for a username: profile lookup, then Instagram search, then known alternate handles. */
+export async function userIdFor(ig: Ig, username: string): Promise<string> {
+  const hit = userIds.get(username) ?? (await cacheGet<string>(`phonereeler:uid:${username}`));
   if (hit) return hit;
-  const r = await ig.rest(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`);
-  const id = r.json?.data?.user?.id;
-  if (!id) {
-    logError('share', `user lookup @${username}: ${r.status} ${r.body.slice(0, 160)}`);
-    throw new Error(`Could not find @${username}`);
+  const errs: string[] = [];
+  for (const name of [username, ...(ALT_USERNAMES[username] ?? [])]) {
+    const p = await ig.rest(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(name)}`);
+    let id: string | undefined = p.json?.data?.user?.id;
+    if (!id) {
+      errs.push(`profile @${name}: ${p.status} ${p.body.slice(0, 120)}`);
+      const q = await ig.rest(`/api/v1/web/search/topsearch/?context=blended&query=${encodeURIComponent(name)}&include_reel=false`);
+      const users: any[] = q.json?.users ?? [];
+      id = users.map((u) => u.user).find((u) => u?.username?.toLowerCase() === name.toLowerCase())?.pk_id
+        ?? users.map((u) => u.user).find((u) => u?.username?.toLowerCase() === name.toLowerCase())?.id;
+      if (!id) errs.push(`search @${name}: ${q.status} ${q.body.slice(0, 120)}`);
+    }
+    if (id) {
+      userIds.set(username, String(id));
+      cacheSet(`phonereeler:uid:${username}`, String(id));
+      return String(id);
+    }
   }
-  userIds.set(username, String(id));
-  return String(id);
+  logError('share', errs.join(' | '));
+  throw new Error(`Could not find @${username}`);
 }
 
 const uuid = () =>

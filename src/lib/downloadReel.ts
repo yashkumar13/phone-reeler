@@ -16,10 +16,16 @@ export async function downloadReel(reel: Reel): Promise<string> {
   });
   if (res.status !== 200) throw new Error(`Download failed (${res.status})`);
 
-  const asset = await MediaLibrary.createAssetAsync(res.uri);
+  // Save straight into the album. Moving a saved file into it afterwards makes Android
+  // ask "Allow Phone Reeler to modify this video?" every time.
   const album = await MediaLibrary.getAlbumAsync(ALBUM);
-  if (album) await MediaLibrary.addAssetsToAlbumAsync([asset], album, false);
-  else await MediaLibrary.createAlbumAsync(ALBUM, asset, false);
+  let id = '';
+  if (album) id = (await MediaLibrary.createAssetAsync(res.uri, album)).id;
+  else {
+    const created = await MediaLibrary.createAlbumAsync(ALBUM, undefined, undefined, res.uri);
+    const first = await MediaLibrary.getAssetsAsync({ album: created, first: 1, mediaType: MediaLibrary.MediaType.video });
+    id = first.assets[0]?.id ?? '';
+  }
   FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
-  return asset.id;
+  return id;
 }

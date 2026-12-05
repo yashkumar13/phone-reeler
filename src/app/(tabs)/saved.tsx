@@ -11,7 +11,7 @@ import * as Clipboard from 'expo-clipboard';
 import { setLike, setSaved, shareToUser } from '../../lib/instagram/api';
 import { errorLogText, lastError } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
-import { clearSaved, loadCache, patchSaved, refreshSaved, removeSavedLocally, useSaved } from '../../lib/instagram/savedFeed';
+import { clearSaved, ensureFresh, loadCache, patchSaved, refreshSaved, removeSavedLocally, useSaved } from '../../lib/instagram/savedFeed';
 import { useStore } from '../../lib/localStore';
 import { toast } from '../../lib/toast';
 import type { Reel } from '../../lib/types';
@@ -59,14 +59,55 @@ export default function SavedScreen() {
     }
   }, [ig.loggedIn, ig]);
 
-  // The feed order is fixed when the list loads or shuffle changes, so watching doesn't reshuffle it.
-  const feed = useMemo(() => {
-    // Wait for stored data, otherwise the watched list is still empty and watched reels slip back in.
-    if (!ready) return [];
-    const unwatched = saved.reels.filter((r) => !watchedRef.current[r.id]);
-    return state.shuffle ? shuffled(unwatched, seed) : unwatched;
+  // The feed is a play queue over the WHOLE saved index (first to oldest).
+  // Built once, then only appended to as more of the index loads, so it never jumps or runs dry.
+  const [queue, setQueue] = useState<string[]>([]);
+  const [active, setActive] = useState(0);
+  const builtFor = useRef<string>('');
+
+  useEffect(() => {
+    if (!ready || saved.reels.length === 0) return;
+    const key = `${state.shuffle}:${seed}`;
+    const unwatched = saved.reels.filter((r) => !watchedRef.current[r.id]).map((r) => r.id);
+    if (builtFor.current !== key) {
+      builtFor.current = key;
+      setQueue(state.shuffle ? shuffled(unwatched, seed) : unwatched);
+      setActive(0);
+      return;
+    }
+    setQueue((q) => {
+      const have = new Set(q);
+      const extra = unwatched.filter((id) => !have.has(id));
+      if (!extra.length) return q;
+      if (state.shuffle) {
+        // Mix new arrivals into the part of the queue not watched yet, so randomness covers everything.
+        const head = q.slice(0, active + 2);
+        return [...head, ...shuffled([...q.slice(active + 2), ...extra], seed + q.length)];
+      }
+      return [...q, ...extra];
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, saved.version, state.shuffle, seed]);
+
+  const byIdAll = useMemo(() => new Map(saved.reels.map((r) => [r.id, r])), [saved.reels]);
+  const lastSeen = useRef(new Map<string, Reel>());
+  const feed = useMemo(
+    () =>
+      queue
+        .map((id) => {
+          const r = byIdAll.get(id) ?? lastSeen.current.get(id); // unsaved reels stay in place
+          if (r) lastSeen.current.set(id, r);
+          return r;
+        })
+        .filter(Boolean) as Reel[],
+    [queue, byIdAll],
+  );
+
+  // Fresh video links for the current reel and the next three, just before they play.
+  useEffect(() => {
+    if (ig.loggedIn && feed.length) ensureFresh(ig, feed.slice(active, active + 4));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, feed.length, ig.loggedIn]);
 
   const unwatchedCount = saved.reels.filter((r) => !state.watched[r.id]).length;
 
@@ -163,7 +204,7 @@ export default function SavedScreen() {
           body={saved.loading ? saved.progress : 'You have watched every saved reel. Clear watch history in Library to see them again.'}
         />
       ) : (
-        <ReelFeed reels={feed} actionsFor={actionsFor} focused={focused && !shareReel} />
+        <ReelFeed reels={feed} actionsFor={actionsFor} focused={focused && !shareReel} onActiveChange={setActive} />
       )}
       <ScreenHeader
         title="Saved"
@@ -189,7 +230,7 @@ export default function SavedScreen() {
                 );
               })}
             </View>
-            <Pressable onPress={() => (ig.loggedIn ? refreshSaved(ig) : ig.showLogin())} hitSlop={8}>
+            <Pressable onPress={() => (ig.loggedIn ? refreshSaved(ig) : ig.showLogin())} onLongPress={() => ig.loggedIn && refreshSaved(ig, { full: true })} hitSlop={8}>
               <Ionicons name="refresh" size={24} color="#fff" />
             </Pressable>
             <Pressable

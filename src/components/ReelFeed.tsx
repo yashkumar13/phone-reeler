@@ -12,17 +12,23 @@ type Props = {
   actionsFor: (reel: Reel) => Omit<ReelActions, 'onExtract'>;
   onEndReached?: () => void;
   focused: boolean;
+  onActiveChange?: (index: number) => void;
 };
 
 /** Full-screen vertical pager. Only the visible reel loads and plays. */
-export function ReelFeed({ reels, actionsFor, onEndReached, focused }: Props) {
+export function ReelFeed({ reels, actionsFor, onEndReached, focused, onActiveChange }: Props) {
   const [height, setHeight] = useState(0);
   const [active, setActive] = useState(0);
   const [extract, setExtract] = useState<{ reel: Reel; player: VideoPlayer } | null>(null);
 
+  const cbRef = useRef(onActiveChange);
+  cbRef.current = onActiveChange;
   const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems.find((v) => v.isViewable);
-    if (first?.index != null) setActive(first.index);
+    if (first?.index != null) {
+      setActive(first.index);
+      cbRef.current?.(first.index);
+    }
   }).current;
 
   const render = useCallback(

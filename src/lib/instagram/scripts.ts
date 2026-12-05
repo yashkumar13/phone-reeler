@@ -52,7 +52,7 @@ true;
 }
 
 /** GraphQL call the same way instagram.com does it (tokens read from the live page). */
-export function graphqlScript(id: string, name: string, variables: string, docIdFallback = '') {
+export function graphqlScript(id: string, name: string, variables: string, fill?: { mediaId: string }) {
   return `
 (function () {
   var post = function (o) { window.ReactNativeWebView.postMessage(JSON.stringify(o)); };
@@ -67,22 +67,46 @@ export function graphqlScript(id: string, name: string, variables: string, docId
     var csrf = (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || '';
     if (!actor || !dtsg) return { status: 0, body: 'TOKENS_MISSING' };
     // Instagram's current request id for this operation, read from the page's own modules.
-    var mod = ${JSON.stringify(name)} + '_instagramRelayOperation';
-    var docId = read(function () { return R(mod); });
-    if (!docId && window.requireLazy) {
-      // Not loaded on this page yet: ask Instagram's module loader for it.
-      docId = await new Promise(function (res) {
+    // Load one of Instagram's own modules (already loaded, or fetched by their loader).
+    function lazy(m) {
+      return new Promise(function (res) {
+        try { var v = R(m); if (v) return res(v); } catch (e) {}
         var t = setTimeout(function () { res(null); }, 6000);
-        try { window.requireLazy([mod], function (m) { clearTimeout(t); res(m ? String(m) : null); }); }
-        catch (e) { clearTimeout(t); res(null); }
+        try { window.requireLazy([m], function (x) { clearTimeout(t); res(x); }); } catch (e) { clearTimeout(t); res(null); }
       });
     }
-    docId = docId || ${JSON.stringify(docIdFallback)};
+    var opName = ${JSON.stringify(name)};
+    var docId = await lazy(opName + '_instagramRelayOperation');
+    docId = docId ? String(docId) : null;
     if (!docId) return { status: 0, body: 'DOC_ID_MISSING' };
+
+    var vars = JSON.parse(${JSON.stringify(variables)}.split('__ACTOR__').join(actor));
+    var fill = ${JSON.stringify(fill ?? null)};
+    var defNames = '';
+    if (fill) {
+      // Read the exact variables this mutation needs from Instagram's compiled query, and fill them in.
+      var g = await lazy(opName + '.graphql');
+      var op = g && (g.default || g);
+      var defs = (op && ((op.fragment && op.fragment.argumentDefinitions) || (op.operation && op.operation.argumentDefinitions))) || [];
+      defNames = defs.map(function (d) { return d.name; }).join(',');
+      var uuid = function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); };
+      defs.forEach(function (d) {
+        var n = d.name;
+        if (vars[n] !== undefined) return;
+        if (/media/i.test(n) && /(id|pk)$/i.test(n)) vars[n] = fill.mediaId;
+        else if (/^(id|post_id|item_id|target_id)$/i.test(n)) vars[n] = fill.mediaId;
+        else if (/container_module|module/i.test(n)) vars[n] = 'feed_contextual_saved';
+        else if (/actor|viewer|user_id/i.test(n)) vars[n] = actor;
+        else if (/mutation_token|client_mutation|request_id|client_context/i.test(n)) vars[n] = uuid();
+        else if (/^input$/i.test(n)) vars[n] = { media_id: fill.mediaId, container_module: 'feed_contextual_saved' };
+        else if (d.defaultValue !== undefined && d.defaultValue !== null) vars[n] = d.defaultValue;
+        else vars[n] = null;
+      });
+    }
     var body = new URLSearchParams({
       av: actor, __a: '1', __comet_req: '7', fb_dtsg: dtsg, lsd: lsd || '',
       fb_api_caller_class: 'RelayModern', fb_api_req_friendly_name: ${JSON.stringify(name)},
-      server_timestamps: 'true', variables: ${JSON.stringify(variables)}.split('__ACTOR__').join(actor),
+      server_timestamps: 'true', variables: JSON.stringify(vars),
       doc_id: docId
     });
     var res = await fetch('/api/graphql', {
@@ -93,7 +117,9 @@ export function graphqlScript(id: string, name: string, variables: string, docId
         'X-FB-LSD': lsd || '', 'X-FB-Friendly-Name': ${JSON.stringify(name)}, 'X-ASBD-ID': '359341'
       }
     });
-    return { status: res.status, body: (await res.text()).slice(0, 4000) };
+    var text = (await res.text()).slice(0, 3000);
+    if (/"errors"/.test(text)) text += ' ##DEFS ' + defNames + ' ##SENT ' + JSON.stringify(vars);
+    return { status: res.status, body: text };
   })().then(
     function (v) { post({ type: 'res', id: ${JSON.stringify(id)}, status: v.status, body: v.body }); },
     function (e) { post({ type: 'res', id: ${JSON.stringify(id)}, status: 0, body: String(e) }); }

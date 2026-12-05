@@ -13,7 +13,7 @@ type IgCtx = {
   loggedIn: boolean;
   userId: string | null;
   rest: (path: string, method?: 'GET' | 'POST', body?: Record<string, string>) => Promise<IgResponse>;
-  graphql: (name: string, variables: string) => Promise<IgResponse>;
+  graphql: (name: string, variables: string, fill?: { mediaId: string }) => Promise<IgResponse>;
   showLogin: () => void;
   logout: () => void;
 };
@@ -58,7 +58,7 @@ export function IgBridgeProvider({ children }: { children: React.ReactNode }) {
     [run],
   );
   const graphql = useCallback<IgCtx['graphql']>(
-    (name, variables) => run((id) => graphqlScript(id, name, variables)),
+    (name, variables, fill) => run((id) => graphqlScript(id, name, variables, fill)),
     [run],
   );
 

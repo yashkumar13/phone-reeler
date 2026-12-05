@@ -14,6 +14,7 @@ export type Reel = {
   hasLiked?: boolean;
   code?: string; // instagram shortcode
   createdAt?: number;
+  fetchedAt?: number;
 };
 
 export type Note = {

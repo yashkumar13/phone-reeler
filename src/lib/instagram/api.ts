@@ -3,7 +3,7 @@ import type { Reel } from '../types';
 import type { IgResponse } from './IgBridge';
 
 type Rest = (path: string, method?: 'GET' | 'POST', body?: Record<string, string>) => Promise<IgResponse>;
-type Gql = (name: string, variables: string) => Promise<IgResponse>;
+type Gql = (name: string, variables: string, fill?: { mediaId: string }) => Promise<IgResponse>;
 export type Ig = { rest: Rest; graphql: Gql };
 
 const ok = (r: IgResponse) => r.status >= 200 && r.status < 300 && (!r.json || r.json.status !== 'fail');
@@ -39,43 +39,38 @@ export async function fetchSavedPage(ig: Ig, maxId?: string) {
   return { reels, nextMaxId: r.json.more_available ? (r.json.next_max_id as string) : undefined };
 }
 
-/** Like/save: try every route Instagram accepts, log what each one answered. */
-async function mutate(ig: Ig, label: string, op: string, mediaId: string, restPaths: string[]) {
+/**
+ * Like/save through Instagram's own GraphQL mutations (the REST routes are gone: they return 404).
+ * The app reads which variables each mutation needs from Instagram's compiled query and fills them.
+ */
+async function mutate(ig: Ig, label: string, op: string, mediaId: string) {
   const errs: string[] = [];
-  // 1) Plain REST endpoints served by instagram.com (same family as the saved feed, which works).
-  for (const path of restPaths) {
-    const r = await ig.rest(path, 'POST', { media_id: mediaId, container_module: 'feed_contextual_saved', radio_type: 'wifi-none' });
-    if (ok(r) && (!r.json || r.json.status === 'ok' || r.json.status === undefined)) return true;
-    errs.push(`${path} → ${r.status} ${r.body.slice(0, 150)}`);
-  }
-  // 2) Instagram's own GraphQL mutation, the way instagram.com sends it.
-  for (const v of [{ media_id: mediaId, container_module: 'saved_collection' }, { media_id: mediaId }]) {
-    const r = await ig.graphql(op, JSON.stringify(v));
+  const tries: { vars: object; fill?: boolean }[] = [
+    { vars: {}, fill: true },
+    { vars: { media_id: mediaId, container_module: 'feed_contextual_saved' }, fill: true },
+  ];
+  for (const t of tries) {
+    const r = await ig.graphql(op, JSON.stringify(t.vars), t.fill ? { mediaId } : undefined);
     if (gqlOk(r)) return true;
-    errs.push(`gql ${op} → ${r.status} ${r.body.slice(0, 150)}`);
+    errs.push(`gql ${op} → ${r.status} ${r.body.slice(0, 700)}`);
     if (r.body === 'DOC_ID_MISSING' || r.body === 'TOKENS_MISSING') break;
   }
   logError(label, errs.join(' | '));
   return false;
 }
 
-export const setLike = (ig: Ig, mediaId: string, like: boolean) => {
-  const verb = like ? 'like' : 'unlike';
-  return mutate(ig, verb, like ? 'usePolarisLikeMediaXIGLikeMutation' : 'usePolarisLikeMediaXIGUnlikeMutation', mediaId, [
-    `/api/v1/web/likes/${mediaId}/${verb}/`,
-    `/web/likes/${mediaId}/${verb}/`,
-    `/api/v1/media/${mediaId}/${verb}/`,
-  ]);
-};
+export const setLike = (ig: Ig, mediaId: string, like: boolean) =>
+  mutate(ig, like ? 'like' : 'unlike', like ? 'usePolarisLikeMediaXIGLikeMutation' : 'usePolarisLikeMediaXIGUnlikeMutation', mediaId);
 
-export const setSaved = (ig: Ig, mediaId: string, save: boolean) => {
-  const verb = save ? 'save' : 'unsave';
-  return mutate(ig, verb, save ? 'usePolarisSaveMediaSaveMutation' : 'usePolarisSaveMediaUnsaveMutation', mediaId, [
-    `/api/v1/web/save/${mediaId}/${verb}/`,
-    `/web/save/${mediaId}/${verb}/`,
-    `/api/v1/media/${mediaId}/${verb}/`,
-  ]);
-};
+export const setSaved = (ig: Ig, mediaId: string, save: boolean) =>
+  mutate(ig, save ? 'save' : 'unsave', save ? 'usePolarisSaveMediaSaveMutation' : 'usePolarisSaveMediaUnsaveMutation', mediaId);
+
+/** Fresh details (and a fresh, unexpired video link) for one reel. */
+export async function fetchMediaInfo(ig: Ig, mediaId: string): Promise<Reel | null> {
+  const r = await ig.rest(`/api/v1/media/${mediaId}/info/`);
+  if (!ok(r) || !r.json) return null;
+  return toReel(r.json.items?.[0]);
+}
 
 const userIds = new Map<string, string>();
 

@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { versionLabel } from '../../lib/appUpdate';
+import { checkUpdateManually, versionLabel } from '../../lib/appUpdate';
 import { errorLogText } from '../../lib/errorLog';
 import { useLibraryList, type LibraryTab } from '../../lib/library';
 import { toast } from '../../lib/toast';
@@ -40,7 +40,19 @@ export default function LibraryScreen() {
           <Text style={styles.logText}>Copy error log</Text>
         </Pressable>
       </View>
-      <Text style={styles.version}>{versionLabel()}</Text>
+      <View style={styles.versionRow}>
+        <Text style={styles.version}>{versionLabel()}</Text>
+        <Pressable
+          style={styles.logBtn}
+          onPress={async () => {
+            toast('Checking for updates…');
+            Alert.alert('App update', await checkUpdateManually());
+          }}
+        >
+          <Ionicons name="cloud-download-outline" size={18} color="#fff" />
+          <Text style={styles.logText}>Check for updates</Text>
+        </Pressable>
+      </View>
       <View style={styles.chips}>
         {TABS.map((t) => (
           <Pressable key={t.key} style={[styles.chip, tab === t.key && styles.chipOn]} onPress={() => setTab(t.key)}>
@@ -104,7 +116,8 @@ const styles = StyleSheet.create({
   headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   logBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#2c2c2e', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
   logText: { color: '#fff', fontWeight: '600', fontSize: 13 },
-  version: { color: '#666', fontSize: 12, marginLeft: 4, marginTop: 4, marginBottom: 14 },
+  version: { color: '#777', fontSize: 12, marginLeft: 4, flex: 1 },
+  versionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 14 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#2c2c2e', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10 },
   chipOn: { backgroundColor: '#fff' },

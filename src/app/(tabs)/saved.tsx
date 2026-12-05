@@ -9,7 +9,7 @@ import { ShareSheet } from '../../components/ShareSheet';
 import { downloadReel } from '../../lib/downloadReel';
 import * as Clipboard from 'expo-clipboard';
 import { setLike, setSaved, shareToUser } from '../../lib/instagram/api';
-import { errorLogText } from '../../lib/errorLog';
+import { errorLogText, lastError } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
 import { clearSaved, loadCache, patchSaved, refreshSaved, removeSavedLocally, useSaved } from '../../lib/instagram/savedFeed';
 import { useStore } from '../../lib/localStore';
@@ -29,7 +29,7 @@ function shuffled<T>(arr: T[], seed: number) {
 
 export default function SavedScreen() {
   const ig = useIg();
-  const { state, set } = useStore();
+  const { state, set, ready } = useStore();
   const saved = useSaved();
   const [focused, setFocused] = useState(true);
   const [seed, setSeed] = useState(() => Date.now() % 2147483647);
@@ -61,12 +61,21 @@ export default function SavedScreen() {
 
   // The feed order is fixed when the list loads or shuffle changes, so watching doesn't reshuffle it.
   const feed = useMemo(() => {
+    // Wait for stored data, otherwise the watched list is still empty and watched reels slip back in.
+    if (!ready) return [];
     const unwatched = saved.reels.filter((r) => !watchedRef.current[r.id]);
     return state.shuffle ? shuffled(unwatched, seed) : unwatched;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved.version, state.shuffle, seed]);
+  }, [ready, saved.version, state.shuffle, seed]);
 
   const unwatchedCount = saved.reels.filter((r) => !state.watched[r.id]).length;
+
+  function showFailure(what: string) {
+    Alert.alert(`${what} did not reach Instagram`, lastError() || 'No details', [
+      { text: 'Copy details', onPress: () => Clipboard.setStringAsync(errorLogText()).then(() => toast('Copied. Paste it to Claude.')) },
+      { text: 'OK' },
+    ]);
+  }
 
   async function unsave(r: Reel, quiet = false) {
     const ok = await setSaved(ig, r.id, false);
@@ -74,7 +83,7 @@ export default function SavedScreen() {
       setUnsaved((u) => ({ ...u, [r.id]: true }));
       removeSavedLocally(r.id);
       if (!quiet) toast('Removed from Instagram Saved');
-    } else toast('Could not unsave on Instagram');
+    } else showFailure('Unsave');
     return ok;
   }
 
@@ -92,7 +101,7 @@ export default function SavedScreen() {
         const ok = await setLike(ig, r.id, next);
         if (!ok) {
           patchSaved(r.id, { hasLiked: r.hasLiked, likeCount: r.likeCount });
-          toast('Like did not reach Instagram. Library → Copy error log');
+          showFailure('Like');
         }
       },
       onSave: async () => {
@@ -105,7 +114,7 @@ export default function SavedScreen() {
               return n;
             });
             toast('Saved again');
-          } else toast('Could not save on Instagram');
+          } else showFailure('Save');
         } else unsave(r);
       },
       onShare: () => setShareReel(r),

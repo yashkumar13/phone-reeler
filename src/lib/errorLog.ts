@@ -7,3 +7,5 @@ export function logError(where: string, detail: string) {
 }
 
 export const errorLogText = () => entries.join('\n\n') || 'No errors logged.';
+
+export const lastError = () => entries[0]?.slice(0, 900) ?? '';

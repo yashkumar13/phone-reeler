@@ -6,7 +6,7 @@ import type { VideoPlayer } from 'expo-video';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { buildNote, readOnScreenText } from '../lib/extract';
-import { fetchAudioTrack } from '../lib/instagram/api';
+import { fetchAudioTrack, fetchInstagramCaptions } from '../lib/instagram/api';
 import { useIg } from '../lib/instagram/IgBridge';
 import { useStore } from '../lib/localStore';
 import { toast } from '../lib/toast';
@@ -84,7 +84,8 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
     if (fileMode.current) {
       fileMode.current = false;
       setAudioBusy(false);
-      toast(`Transcribe failed (${e.message || e.error}). Try "Listen to reel".`);
+      toast('No captions on this reel. Listening to it instead…');
+      startListening();
       return;
     }
     if (e.error === 'no-speech' || e.error === 'speech-timeout') return;
@@ -96,6 +97,17 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
     if (!reel || audioBusy) return;
     if (reel.source !== 'instagram') return startListening();
     setAudioBusy(true);
+    // 1) Instagram's own auto-generated captions: free, accurate, instant.
+    try {
+      const cc = await fetchInstagramCaptions(ig, reel.id);
+      if (cc) {
+        setSpeech(cc);
+        setAudioBusy(false);
+        toast('Transcript from Instagram captions');
+        return;
+      }
+    } catch {}
+    // 2) No captions: try on-device transcription of the audio track, else listen through the mic.
     try {
       const track = await fetchAudioTrack(ig, reel.id);
       if (!track) throw new Error('No separate audio track for this reel');
@@ -109,6 +121,7 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
         interimResults: true,
         continuous: true,
         addsPunctuation: true,
+        requiresOnDeviceRecognition: true,
         audioSource: {
           uri: file.uri,
           audioChannels: track.channels ?? 2,
@@ -119,7 +132,8 @@ export function ExtractSheet({ reel, player, atSec = 0, onClose }: { reel: Reel 
     } catch (e: any) {
       fileMode.current = false;
       setAudioBusy(false);
-      toast(`${e?.message ?? 'Transcribe failed'}. Try "Listen to reel".`);
+      toast('No captions on this reel. Listening to it instead…');
+      startListening();
     }
   }
 

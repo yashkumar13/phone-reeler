@@ -274,7 +274,7 @@ export default function SavedScreen() {
         onSend={async (t, remove) => {
           if (!shareReel) return false;
           try {
-            const ok = await shareToUser(ig, shareReel.id, t.username);
+            const ok = await shareToUser(ig, shareReel.id, t.username, t.name);
             if (!ok) {
               toast('Send failed');
               return false;

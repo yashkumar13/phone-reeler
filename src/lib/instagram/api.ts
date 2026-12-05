@@ -91,6 +91,26 @@ export async function fetchAudioTrack(ig: Ig, mediaId: string): Promise<AudioTra
   return { url, sampleRate: Number(rate) || 44100, channels: Number(ch) || 2 };
 }
 
+/** Instagram's own captions (auto-generated CC) for a reel, as plain text, if it has any. */
+export async function fetchInstagramCaptions(ig: Ig, mediaId: string): Promise<string | null> {
+  const r = await ig.rest(`/api/v1/media/${mediaId}/info/`);
+  const m = r.json?.items?.[0];
+  const url: string | undefined = m?.video_subtitles_uri ?? m?.subtitles?.[0]?.url ?? m?.caption_uri;
+  if (!url) return null;
+  try {
+    const vtt = await (await fetch(url)).text();
+    const lines = vtt
+      .split(/\r?\n/)
+      .map((l) => l.replace(/<[^>]+>/g, '').trim())
+      .filter((l) => l && !/^WEBVTT|^NOTE|^\d+$|-->/.test(l));
+    const out: string[] = [];
+    for (const l of lines) if (out[out.length - 1] !== l) out.push(l); // captions repeat across cues
+    return out.join(' ').replace(/\s+/g, ' ').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Fresh details (and a fresh, unexpired video link) for one reel. */
 export async function fetchMediaInfo(ig: Ig, mediaId: string): Promise<Reel | null> {
   const r = await ig.rest(`/api/v1/media/${mediaId}/info/`);
@@ -133,37 +153,50 @@ const uuid = () =>
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
 
-/** Find the existing DM chat with this username in the inbox (pages through recent chats). */
-async function threadFor(ig: Ig, username: string): Promise<{ threadId: string; userId?: string } | null> {
+/** Find the existing DM chat with this account: Primary, General and requests, by username or chat name. */
+async function threadFor(ig: Ig, username: string, displayName?: string): Promise<{ threadId: string; userId?: string } | null> {
   const key = `phonereeler:thread:${username}`;
   const cached = await cacheGet<{ threadId: string; userId?: string }>(key);
   if (cached) return cached;
-  let cursor: string | undefined;
-  for (let page = 0; page < 6; page++) {
-    const r = await ig.rest(
-      `/api/v1/direct_v2/inbox/?persistentBadging=true&limit=50&thread_message_limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
-    );
-    const threads: any[] = r.json?.inbox?.threads ?? [];
-    if (!threads.length) {
-      logError('share', `inbox page ${page}: ${r.status} ${r.body.slice(0, 150)}`);
-      break;
-    }
-    for (const t of threads) {
-      const u = (t.users ?? []).find((x: any) => x.username?.toLowerCase() === username.toLowerCase());
-      if (u) {
-        const hit = { threadId: String(t.thread_id), userId: String(u.pk_id ?? u.pk ?? u.id ?? '') || undefined };
-        cacheSet(key, hit);
-        return hit;
+  const want = username.toLowerCase();
+  const wantName = displayName?.toLowerCase();
+  const sources = [
+    '/api/v1/direct_v2/inbox/?persistentBadging=true&limit=50&thread_message_limit=1',
+    '/api/v1/direct_v2/inbox/?persistentBadging=true&folder=0&limit=50&thread_message_limit=1',
+    '/api/v1/direct_v2/inbox/?persistentBadging=true&folder=1&limit=50&thread_message_limit=1',
+    '/api/v1/direct_v2/pending_inbox/?persistentBadging=true&limit=50',
+  ];
+  for (const src of sources) {
+    let cursor: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const r = await ig.rest(`${src}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      const inbox = r.json?.inbox;
+      const threads: any[] = inbox?.threads ?? [];
+      if (!threads.length) {
+        if (page === 0) logError('share', `${src.split('?')[0]} ${src.includes('folder') ? src.match(/folder=\d/)?.[0] : ''}: ${r.status} ${r.body.slice(0, 150)}`);
+        break;
       }
+      for (const t of threads) {
+        const users: any[] = t.users ?? [];
+        const u = users.find((x) => x.username?.toLowerCase() === want) ??
+          (wantName ? users.find((x) => x.full_name?.toLowerCase() === wantName) : undefined);
+        const titleHit = wantName && t.thread_title?.toLowerCase() === wantName && users.length <= 1;
+        if (u || titleHit) {
+          const hit = { threadId: String(t.thread_id), userId: u ? String(u.pk_id ?? u.pk ?? u.id ?? '') || undefined : undefined };
+          cacheSet(key, hit);
+          return hit;
+        }
+      }
+      if (!inbox?.has_older) break;
+      cursor = inbox.oldest_cursor;
     }
-    if (!r.json?.inbox?.has_older) break;
-    cursor = r.json.inbox.oldest_cursor;
   }
+  logError('share', `no chat with @${username}${displayName ? ` (${displayName})` : ''} in inbox, General or requests`);
   return null;
 }
 
 /** Send a reel into your chat with someone: existing DM thread first, then by their user id. */
-export async function shareToUser(ig: Ig, mediaId: string, username: string) {
+export async function shareToUser(ig: Ig, mediaId: string, username: string, displayName?: string) {
   const ctx = uuid();
   const base = {
     media_id: mediaId,
@@ -173,7 +206,7 @@ export async function shareToUser(ig: Ig, mediaId: string, username: string) {
     offline_threading_id: `${Date.now()}${Math.floor(Math.random() * 1e6)}`,
     action: 'send_item',
   };
-  const thread = await threadFor(ig, username);
+  const thread = await threadFor(ig, username, displayName);
   let target: Record<string, string> | null = thread ? { thread_ids: JSON.stringify([thread.threadId]) } : null;
   if (!target) {
     const uid = await userIdFor(ig, username); // throws "Could not find" if both lookups fail

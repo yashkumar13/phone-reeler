@@ -109,17 +109,32 @@ export function graphqlScript(id: string, name: string, variables: string, fill?
       server_timestamps: 'true', variables: JSON.stringify(vars),
       doc_id: docId
     });
-    var res = await fetch('/api/graphql', {
-      method: 'POST', credentials: 'include', body: body.toString(),
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'X-CSRFToken': csrf, 'X-IG-App-ID': '936619743392459',
-        'X-FB-LSD': lsd || '', 'X-FB-Friendly-Name': ${JSON.stringify(name)}, 'X-ASBD-ID': '359341'
-      }
-    });
-    var text = (await res.text()).slice(0, 3000);
-    if (/"errors"/.test(text)) text += ' ##DEFS ' + defNames + ' ##SENT ' + JSON.stringify(vars);
-    return { status: res.status, body: text };
+    async function send(v) {
+      body.set('variables', JSON.stringify(v));
+      var r = await fetch('/api/graphql', {
+        method: 'POST', credentials: 'include', body: body.toString(),
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-CSRFToken': csrf, 'X-IG-App-ID': '936619743392459',
+          'X-FB-LSD': lsd || '', 'X-FB-Friendly-Name': opName, 'X-ASBD-ID': '359341'
+        }
+      });
+      return { status: r.status, text: (await r.text()).slice(0, 3000) };
+    }
+    var out = await send(vars);
+    // Instagram says a field is missing: fill every empty field with sensible values and try once more.
+    if (/missing_required_variable_value/.test(out.text)) {
+      Object.keys(vars).forEach(function (k) {
+        if (vars[k] !== null && vars[k] !== undefined) return;
+        if (/nav_chain|token|source|ranking|logging|analytics|tracking/i.test(k)) vars[k] = '';
+        else if (/^is_|^has_|enabled$/i.test(k)) vars[k] = false;
+        else vars[k] = '';
+      });
+      out = await send(vars);
+    }
+    var text = out.text;
+    if (/"errors"/.test(text)) text = '##DEFS ' + defNames + ' ##SENT ' + JSON.stringify(vars) + ' ## ' + text;
+    return { status: out.status, body: text };
   })().then(
     function (v) { post({ type: 'res', id: ${JSON.stringify(id)}, status: v.status, body: v.body }); },
     function (e) { post({ type: 'res', id: ${JSON.stringify(id)}, status: 0, body: String(e) }); }

@@ -59,12 +59,12 @@ function script(username: string): string {
         var btns = Array.prototype.slice.call(d.querySelectorAll('[role=button],button')).filter(function (b) {
           return /^send$/i.test((b.textContent || '').trim()) && b.getAttribute('aria-disabled') !== 'true' && !b.disabled && vis(b);
         });
-        if (btns.length) { tap(btns[0]); sent = true; step = 'confirm'; setTimeout(function () { post({ type: 'share', ok: true }); }, 2500); return; }
+        if (btns.length) { tap(btns[0]); sent = true; step = 'confirm'; setTimeout(function () { post({ type: 'share', ok: true }); }, 1200); return; }
       }
     } catch (e) { step = step + ' (' + e.message + ')'; }
-    setTimeout(tick, 600);
+    setTimeout(tick, 350);
   };
-  setTimeout(tick, 1500);
+  setTimeout(tick, 700);
 })();
 true;
 `;
@@ -106,6 +106,7 @@ export const WebShare = forwardRef<WebShareHandle>(function WebShare(_, ref) {
         javaScriptEnabled
         domStorageEnabled
         mediaPlaybackRequiresUserAction
+        injectedJavaScriptBeforeContentLoaded={`try{HTMLMediaElement.prototype.play=function(){return Promise.resolve()}}catch(e){};true;`}
         injectedJavaScript={script(job.username)}
         onMessage={(e: WebViewMessageEvent): void => {
           try {

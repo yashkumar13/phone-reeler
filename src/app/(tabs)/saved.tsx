@@ -35,6 +35,29 @@ export default function SavedScreen() {
   const [seed, setSeed] = useState(() => Date.now() % 2147483647);
   const [shareReel, setShareReel] = useState<Reel | null>(null);
   const webShare = useRef<WebShareHandle>(null);
+  const sendQueue = useRef<{ reel: Reel; t: any; remove: boolean }[]>([]);
+  const sendBusy = useRef(false);
+  const restDead = useRef(false);
+  const runQueue = useCallback(async () => {
+    if (sendBusy.current) return;
+    sendBusy.current = true;
+    while (sendQueue.current.length) {
+      const { reel, t, remove } = sendQueue.current[0];
+      let ok = false;
+      if (!restDead.current) {
+        try { ok = await shareToUser(ig, reel.id, t.username, t.name); } catch (e: any) { logError('share', e?.message ?? 'Send failed'); }
+        if (!ok) restDead.current = true; // old route blocked: go straight to the share sheet next time
+      }
+      if (!ok && reel.code && webShare.current) ok = await webShare.current.send(reel.code, t.username);
+      sendQueue.current.shift();
+      if (ok) {
+        toast(`Sent to ${t.label} ✓`);
+        if (remove) await unsaveRef.current?.(reel, true);
+      } else showFailure(`Send to ${t.label}`);
+    }
+    sendBusy.current = false;
+  }, [ig]);
+  const unsaveRef = useRef<((r: Reel, quiet?: boolean) => Promise<any>) | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<Record<string, true>>({});
   const watchedRef = useRef(state.watched);
@@ -122,6 +145,7 @@ export default function SavedScreen() {
     ]);
   }
 
+  unsaveRef.current = (r, q) => unsave(r, q);
   async function unsave(r: Reel, quiet = false) {
     const ok = await setSaved(ig, r.id, false);
     if (ok) {
@@ -275,25 +299,10 @@ export default function SavedScreen() {
         onClose={() => setShareReel(null)}
         onSend={async (t, remove) => {
           if (!shareReel) return false;
-          try {
-            let ok = false;
-            try { ok = await shareToUser(ig, shareReel.id, t.username, t.name); } catch (e: any) { logError('share', e?.message ?? 'Send failed'); }
-            if (!ok && shareReel.code && webShare.current) {
-              // Old send route blocked: send through Instagram's own share sheet in a hidden page.
-              toast(`Sending to ${t.label}…`);
-              ok = await webShare.current.send(shareReel.code, t.username);
-            }
-            if (!ok) {
-              showFailure(`Send to ${t.label}`);
-              return false;
-            }
-          } catch (e: any) {
-            logError('share', e?.message ?? 'Send failed');
-            showFailure(`Send to ${t.label}`);
-            return false;
-          }
-          toast(`Sent to ${t.label}`);
-          if (remove) await unsave(shareReel, true);
+          // Queue it and close at once; sends run one after another in the background.
+          sendQueue.current.push({ reel: shareReel, t, remove });
+          toast(sendQueue.current.length > 1 ? `Queued for ${t.label} (${sendQueue.current.length} waiting)` : `Sending to ${t.label}…`);
+          runQueue();
           return true;
         }}
       />

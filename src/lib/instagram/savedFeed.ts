@@ -28,6 +28,7 @@ export async function loadCache() {
   loaded = true;
   let [cached, complete] = await Promise.all([cacheGet<Reel[]>(CACHE), cacheGet<boolean>(COMPLETE)]);
   if (!cached?.length) cached = await cacheGet<Reel[]>('phonereeler:saved:v2'); // list from 1.2/1.3
+  if (cached?.length) cached = cached.filter((r, i, a) => a.findIndex((x) => x.id === r.id) === i);
   if (cached?.length) emit({ reels: cached, complete: !!complete, version: s.version + 1 });
 }
 

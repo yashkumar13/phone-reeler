@@ -16,23 +16,12 @@ import { useStore } from '../../lib/localStore';
 import { toast } from '../../lib/toast';
 import type { Reel } from '../../lib/types';
 
-/**
- * True random shuffle (Fisher-Yates with Math.random): every saved reel, newest or oldest,
- * has the same chance of coming next. Then spread creators so the same account isn't back to back.
- */
-function shuffled(ids: string[], _seed: number, creatorOf?: (id: string) => string | undefined) {
-  const a = [...ids];
+/** True random shuffle (Fisher-Yates with Math.random) with duplicates removed: each reel appears once. */
+function shuffled(ids: string[], _seed?: number) {
+  const a = [...new Set(ids)];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
-  }
-  if (creatorOf) {
-    for (let i = 1; i < a.length; i++) {
-      if (creatorOf(a[i]) && creatorOf(a[i]) === creatorOf(a[i - 1])) {
-        const k = a.findIndex((id, idx) => idx > i && creatorOf(id) !== creatorOf(a[i - 1]));
-        if (k > 0) [a[i], a[k]] = [a[k], a[i]];
-      }
-    }
   }
   return a;
 }
@@ -78,12 +67,10 @@ export default function SavedScreen() {
   useEffect(() => {
     if (!ready || saved.reels.length === 0) return;
     const key = `${state.shuffle}:${seed}`;
-    const unwatched = saved.reels.filter((r) => !watchedRef.current[r.id]).map((r) => r.id);
-    const titles = new Map(saved.reels.map((r) => [r.id, r.title]));
-    const creatorOf = (id: string) => titles.get(id);
+    const unwatched = [...new Set(saved.reels.filter((r) => !watchedRef.current[r.id]).map((r) => r.id))];
     if (builtFor.current !== key) {
       builtFor.current = key;
-      setQueue(state.shuffle ? shuffled(unwatched, seed, creatorOf) : unwatched);
+      setQueue(state.shuffle ? shuffled(unwatched, seed) : unwatched);
       setActive(0);
       return;
     }
@@ -94,7 +81,7 @@ export default function SavedScreen() {
       if (state.shuffle) {
         // Mix new arrivals into the part of the queue not watched yet, so randomness covers everything.
         const head = q.slice(0, active + 2);
-        return [...head, ...shuffled([...q.slice(active + 2), ...extra], seed, creatorOf)];
+        return [...head, ...shuffled([...q.slice(active + 2), ...extra], seed)];
       }
       return [...q, ...extra];
     });

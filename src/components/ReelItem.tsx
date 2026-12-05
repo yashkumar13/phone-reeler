@@ -48,11 +48,11 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
     if (!active) setPaused(false);
   }, [active]);
 
-  // Counts as watched after 3s or 70% of the reel, whichever comes first.
+  // Counts as watched once it has been on screen for about a second, so it never comes back.
   const duration = player.duration || 0;
   useEffect(() => {
     if (!active || watchedSent.current || !actions.onWatched) return;
-    if (currentTime >= 3 || (duration > 0 && currentTime / duration >= 0.7)) {
+    if (currentTime >= 1 || (duration > 0 && currentTime / duration >= 0.5)) {
       watchedSent.current = true;
       actions.onWatched();
     }

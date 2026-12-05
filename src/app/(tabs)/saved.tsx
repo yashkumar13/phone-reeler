@@ -92,7 +92,7 @@ export default function SavedScreen() {
         const ok = await setLike(ig, r.id, next);
         if (!ok) {
           patchSaved(r.id, { hasLiked: r.hasLiked, likeCount: r.likeCount });
-          toast('Like did not reach Instagram');
+          toast('Like did not reach Instagram. Library → Copy error log');
         }
       },
       onSave: async () => {

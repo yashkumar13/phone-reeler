@@ -84,9 +84,9 @@ export function ReelItem({ reel, active, height, actions }: { reel: Reel; active
 
   return (
     <View style={[styles.wrap, { height }]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay}>
-        {active ? <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="contain" nativeControls={false} /> : null}
-      </Pressable>
+      {active ? <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="contain" nativeControls={false} pointerEvents="none" /> : null}
+      {/* Tap layer sits above the native video, which would otherwise eat the touches. */}
+      <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay} />
 
       {active && status === 'loading' && <ActivityIndicator style={styles.center} color="#fff" size="large" />}
 

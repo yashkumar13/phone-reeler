@@ -62,16 +62,18 @@ async function mutate(ig: Ig, label: string, op: string, mediaId: string, restPa
 export const setLike = (ig: Ig, mediaId: string, like: boolean) => {
   const verb = like ? 'like' : 'unlike';
   return mutate(ig, verb, like ? 'usePolarisLikeMediaXIGLikeMutation' : 'usePolarisLikeMediaXIGUnlikeMutation', mediaId, [
-    `/api/v1/media/${mediaId}/${verb}/`,
     `/api/v1/web/likes/${mediaId}/${verb}/`,
+    `/web/likes/${mediaId}/${verb}/`,
+    `/api/v1/media/${mediaId}/${verb}/`,
   ]);
 };
 
 export const setSaved = (ig: Ig, mediaId: string, save: boolean) => {
   const verb = save ? 'save' : 'unsave';
   return mutate(ig, verb, save ? 'usePolarisSaveMediaSaveMutation' : 'usePolarisSaveMediaUnsaveMutation', mediaId, [
-    `/api/v1/media/${mediaId}/${verb}/`,
     `/api/v1/web/save/${mediaId}/${verb}/`,
+    `/web/save/${mediaId}/${verb}/`,
+    `/api/v1/media/${mediaId}/${verb}/`,
   ]);
 };
 

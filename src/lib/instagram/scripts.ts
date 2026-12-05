@@ -34,7 +34,8 @@ export function restScript(id: string, path: string, method: 'GET' | 'POST', bod
     'X-CSRFToken': m ? m[1] : '',
     'X-Requested-With': 'XMLHttpRequest',
     'X-IG-WWW-Claim': claim,
-    'X-ASBD-ID': '129477'
+    'X-ASBD-ID': '129477',
+    'X-Instagram-AJAX': '1'
   };
   var opts = { method: ${JSON.stringify(method)}, credentials: 'include', headers: headers };
   var body = ${JSON.stringify(body ?? null)};

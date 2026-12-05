@@ -3,7 +3,11 @@ import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
+import { versionLabel } from '../../lib/appUpdate';
+import { errorLogText } from '../../lib/errorLog';
 import { useLibraryList, type LibraryTab } from '../../lib/library';
+import { toast } from '../../lib/toast';
 import { useStore } from '../../lib/localStore';
 
 const TABS: { key: LibraryTab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -29,7 +33,14 @@ export default function LibraryScreen() {
 
   return (
     <View style={[styles.wrap, { paddingTop: insets.top + 8 }]}>
-      <Text style={styles.title}>Library</Text>
+      <View style={styles.headRow}>
+        <Text style={styles.title}>Library</Text>
+        <Pressable style={styles.logBtn} onPress={() => Clipboard.setStringAsync(errorLogText()).then(() => toast('Error log copied. Paste it to Claude.'))}>
+          <Ionicons name="bug-outline" size={18} color="#fff" />
+          <Text style={styles.logText}>Copy error log</Text>
+        </Pressable>
+      </View>
+      <Text style={styles.version}>{versionLabel()}</Text>
       <View style={styles.chips}>
         {TABS.map((t) => (
           <Pressable key={t.key} style={[styles.chip, tab === t.key && styles.chipOn]} onPress={() => setTab(t.key)}>
@@ -89,7 +100,11 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: '#000', paddingHorizontal: 12 },
-  title: { color: '#fff', fontSize: 30, fontWeight: '800', marginBottom: 14, marginLeft: 4 },
+  title: { color: '#fff', fontSize: 30, fontWeight: '800', marginLeft: 4 },
+  headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  logBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#2c2c2e', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
+  logText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+  version: { color: '#666', fontSize: 12, marginLeft: 4, marginTop: 4, marginBottom: 14 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#2c2c2e', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10 },
   chipOn: { backgroundColor: '#fff' },

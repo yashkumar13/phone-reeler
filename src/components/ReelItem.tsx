@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useStore } from '../lib/localStore';
 import type { Reel } from '../lib/types';
 import { SeekBar } from './SeekBar';
@@ -62,6 +62,24 @@ export function ReelItem({ reel, active, height, actions, holdPause = false }: {
     if (active && !paused && !holdPause) player.play();
     else player.pause();
   }, [active, paused, player, holdPause]);
+
+  // Keep playing through outside interruptions (gallery save during Download, system dialogs, app switch):
+  // if the reel should be playing but the player stopped, start it again.
+  const shouldPlay = active && !paused && !holdPause;
+  const shouldPlayRef = useRef(shouldPlay);
+  shouldPlayRef.current = shouldPlay;
+  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+  useEffect(() => {
+    if (!shouldPlay || isPlaying || status !== 'readyToPlay') return;
+    const t = setTimeout(() => shouldPlayRef.current && player.play(), 400);
+    return () => clearTimeout(t);
+  }, [shouldPlay, isPlaying, status, player]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && shouldPlayRef.current) player.play();
+    });
+    return () => sub.remove();
+  }, [player]);
 
   useEffect(() => {
     if (!active) setPaused(false);

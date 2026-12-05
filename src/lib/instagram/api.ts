@@ -54,7 +54,7 @@ async function mutate(ig: Ig, label: string, op: string, mediaId: string) {
   for (const t of tries) {
     const r = await ig.graphql(op, JSON.stringify(t.vars), t.fill ? { mediaId } : undefined);
     if (gqlOk(r)) {
-      logError(`${label} (Instagram replied OK)`, r.body.slice(0, 400));
+      logError(`✓ ${label} success`, r.body.slice(0, 200));
       return true;
     }
     errs.push(`gql ${op} → ${r.status} ${r.body.slice(0, 700)}`);

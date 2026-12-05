@@ -8,8 +8,8 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { ShareSheet } from '../../components/ShareSheet';
 import { downloadReel } from '../../lib/downloadReel';
 import * as Clipboard from 'expo-clipboard';
-import { roundedId, setLike, setSaved, shareToUser } from '../../lib/instagram/api';
-import { errorLogText, lastError } from '../../lib/errorLog';
+import { fetchMediaInfo, roundedId, setLike, setSaved, shareToUser } from '../../lib/instagram/api';
+import { errorLogText, lastError, logError } from '../../lib/errorLog';
 import { useIg } from '../../lib/instagram/IgBridge';
 import { clearSaved, ensureFresh, loadCache, patchSaved, refreshSaved, removeSavedLocally, useSaved } from '../../lib/instagram/savedFeed';
 import { useStore } from '../../lib/localStore';
@@ -141,10 +141,20 @@ export default function SavedScreen() {
       onLike: async () => {
         const next = !r.hasLiked;
         patchSaved(r.id, { hasLiked: next, likeCount: (r.likeCount ?? 0) + (next ? 1 : -1) });
-        const ok = await setLike(ig, r.id, next);
-        if (!ok) {
+        let ok = await setLike(ig, r.id, next);
+        if (ok) {
+          // Ask Instagram whether the like really stuck before saying so.
+          const info = await fetchMediaInfo(ig, r.id);
+          if (info && info.hasLiked !== next) {
+            ok = false;
+            logError(next ? 'like' : 'unlike', `Instagram replied OK but the reel shows has_liked=${info.hasLiked}`);
+          }
+        }
+        if (ok) {
+          toast(next ? '❤ Liked on Instagram' : 'Unliked on Instagram');
+        } else {
           patchSaved(r.id, { hasLiked: r.hasLiked, likeCount: r.likeCount });
-          showFailure('Like');
+          showFailure(next ? 'Like' : 'Unlike');
         }
       },
       onSave: async () => {

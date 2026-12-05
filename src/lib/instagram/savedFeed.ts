@@ -130,7 +130,8 @@ export async function ensureFresh(ig: Ig, reels: Reel[]) {
     inflight.add(r.id);
     try {
       const info = await fetchMediaInfo(ig, r.id);
-      if (info) patchSaved(r.id, { ...info, fetchedAt: Date.now() });
+      // Only the video link and thumbnail: never overwrite like state the user just changed.
+      if (info) patchSaved(r.id, { uri: info.uri, thumb: info.thumb ?? r.thumb, fetchedAt: Date.now() });
     } finally {
       inflight.delete(r.id);
     }

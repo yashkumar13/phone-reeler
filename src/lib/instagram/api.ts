@@ -65,6 +65,22 @@ export const setLike = (ig: Ig, mediaId: string, like: boolean) =>
 export const setSaved = (ig: Ig, mediaId: string, save: boolean) =>
   mutate(ig, save ? 'save' : 'unsave', save ? 'usePolarisSaveMediaSaveMutation' : 'usePolarisSaveMediaUnsaveMutation', mediaId);
 
+/** The reel's separate audio-only track, read from Instagram's stream info (DASH manifest). */
+export type AudioTrack = { url: string; sampleRate?: number; channels?: number };
+export async function fetchAudioTrack(ig: Ig, mediaId: string): Promise<AudioTrack | null> {
+  const r = await ig.rest(`/api/v1/media/${mediaId}/info/`);
+  const xml: string | undefined = r.json?.items?.[0]?.video_dash_manifest;
+  if (!xml) return null;
+  const sets = xml.split(/<AdaptationSet/i).slice(1);
+  const audio = sets.find((a) => /contentType="audio"|mimeType="audio/i.test(a));
+  if (!audio) return null;
+  const url = audio.match(/<BaseURL>([^<]+)<\/BaseURL>/i)?.[1]?.replace(/&amp;/g, '&');
+  if (!url) return null;
+  const rate = audio.match(/audioSamplingRate="(\d+)"/i)?.[1];
+  const ch = audio.match(/AudioChannelConfiguration[^>]*value="(\d+)"/i)?.[1];
+  return { url, sampleRate: rate ? Number(rate) : undefined, channels: ch ? Number(ch) : undefined };
+}
+
 /** Fresh details (and a fresh, unexpired video link) for one reel. */
 export async function fetchMediaInfo(ig: Ig, mediaId: string): Promise<Reel | null> {
   const r = await ig.rest(`/api/v1/media/${mediaId}/info/`);

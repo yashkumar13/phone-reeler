@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
+import * as FileSystem from 'expo-file-system/legacy';
+import { AudioEncodingAndroid, ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import type { VideoPlayer } from 'expo-video';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { buildNote, readOnScreenText } from '../lib/extract';
+import { fetchAudioTrack } from '../lib/instagram/api';
+import { useIg } from '../lib/instagram/IgBridge';
 import { useStore } from '../lib/localStore';
 import { toast } from '../lib/toast';
 import type { Reel } from '../lib/types';
@@ -15,6 +18,10 @@ import type { Reel } from '../lib/types';
  */
 export function ExtractSheet({ reel, player, onClose }: { reel: Reel | null; player: VideoPlayer | null; onClose: () => void }) {
   const { state, set } = useStore();
+  const ig = useIg();
+  const [lang, setLang] = useState<'en-US' | 'hi-IN'>('en-US');
+  const [audioBusy, setAudioBusy] = useState(false);
+  const fileMode = useRef(false);
   const [screen, setScreen] = useState('');
   const [speech, setSpeech] = useState('');
   const [interim, setInterim] = useState('');
@@ -65,17 +72,60 @@ export function ExtractSheet({ reel, player, onClose }: { reel: Reel | null; pla
     } else setInterim(t);
   });
   useSpeechRecognitionEvent('end', () => {
+    if (fileMode.current) {
+      fileMode.current = false;
+      setAudioBusy(false);
+      return;
+    }
     // Some Android versions stop after a pause; keep going until the user stops.
     if (listeningRef.current) startRecognizer();
   });
   useSpeechRecognitionEvent('error', (e) => {
+    if (fileMode.current) {
+      fileMode.current = false;
+      setAudioBusy(false);
+      toast(`Transcribe failed (${e.message || e.error}). Try "Listen to reel".`);
+      return;
+    }
     if (e.error === 'no-speech' || e.error === 'speech-timeout') return;
     toast(`Listening: ${e.message || e.error}`);
   });
 
+  /** Silent transcription: download the reel's audio-only track and feed the file to speech recognition. */
+  async function transcribeAudio() {
+    if (!reel || audioBusy) return;
+    if (reel.source !== 'instagram') return startListening();
+    setAudioBusy(true);
+    try {
+      const track = await fetchAudioTrack(ig, reel.id);
+      if (!track) throw new Error('No separate audio track for this reel');
+      const file = await FileSystem.downloadAsync(track.url, `${FileSystem.cacheDirectory}audio_${reel.id}.m4a`);
+      if (file.status !== 200) throw new Error(`Audio download failed (${file.status})`);
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) throw new Error('Speech permission needed');
+      fileMode.current = true;
+      ExpoSpeechRecognitionModule.start({
+        lang,
+        interimResults: true,
+        continuous: true,
+        addsPunctuation: true,
+        audioSource: {
+          uri: file.uri,
+          audioChannels: track.channels ?? 2,
+          sampleRate: track.sampleRate ?? 44100,
+          audioEncoding: AudioEncodingAndroid.ENCODING_PCM_16BIT,
+        },
+      });
+    } catch (e: any) {
+      fileMode.current = false;
+      setAudioBusy(false);
+      toast(`${e?.message ?? 'Transcribe failed'}. Try "Listen to reel".`);
+    }
+  }
+
   function startRecognizer() {
     try {
-      ExpoSpeechRecognitionModule.start({ lang: 'en-US', interimResults: true, continuous: true, addsPunctuation: true });
+      ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: true, addsPunctuation: true });
     } catch {}
   }
 
@@ -144,14 +194,24 @@ export function ExtractSheet({ reel, player, onClose }: { reel: Reel | null; pla
 
           <View style={styles.row}>
             <Chip icon="scan-outline" label={ocrBusy ? `Reading ${ocrProgress}` : 'Read screen again'} busy={ocrBusy} onPress={runOcr} />
+            {reel?.source === 'instagram' && (
+              <Chip icon="text-outline" label={audioBusy ? 'Transcribing…' : 'Transcribe'} busy={audioBusy} onPress={transcribeAudio} />
+            )}
             <Chip
               icon={listening ? 'stop-circle-outline' : 'mic-outline'}
-              label={listening ? 'Stop listening' : 'Listen to reel'}
+              label={listening ? 'Stop' : 'Listen'}
               active={listening}
               onPress={listening ? stopListening : startListening}
             />
           </View>
-          {listening && <Text style={styles.interim}>{interim || 'Listening…'}</Text>}
+          <View style={styles.row}>
+            {(['en-US', 'hi-IN'] as const).map((l) => (
+              <Pressable key={l} onPress={() => setLang(l)} style={[styles.lang, lang === l && styles.langOn]}>
+                <Text style={[styles.chipText, lang === l && { color: '#000' }]}>{l === 'en-US' ? 'English' : 'हिंदी'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {(listening || audioBusy) && <Text style={styles.interim}>{interim || (audioBusy ? 'Transcribing the audio…' : 'Listening…')}</Text>}
 
           <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
             <TextInput
@@ -195,9 +255,11 @@ const styles = StyleSheet.create({
   sheet: { backgroundColor: '#1c1c1e', borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 18, paddingBottom: 28, gap: 12 },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#555' },
   h: { color: '#fff', fontSize: 20, fontWeight: '700' },
-  row: { flexDirection: 'row', gap: 10 },
+  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#2c2c2e', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   chipText: { color: '#fff', fontWeight: '600' },
+  lang: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 14, backgroundColor: '#2c2c2e' },
+  langOn: { backgroundColor: '#fff' },
   interim: { color: '#aaa', fontStyle: 'italic' },
   input: { color: '#fff', fontSize: 15, lineHeight: 22, minHeight: 140, textAlignVertical: 'top', backgroundColor: '#111', borderRadius: 12, padding: 12 },
   btn: { flex: 1, backgroundColor: '#fff', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },

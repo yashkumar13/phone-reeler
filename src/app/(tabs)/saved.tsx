@@ -64,7 +64,7 @@ export default function SavedScreen() {
   const [active, setActive] = useState(0);
   const [startAnyway, setStartAnyway] = useState(false);
   // Shuffle waits for the WHOLE saved list (first run only), so the very first reel can be any of them.
-  const waitingForAll = state.shuffle && !saved.complete && !startAnyway;
+  const waitingForAll = false; // never block: start instantly, the rest mixes in as it loads
   const builtFor = useRef<string>('');
 
   useEffect(() => {

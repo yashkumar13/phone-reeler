@@ -28,6 +28,23 @@ export async function loadCache() {
   if (loaded) return;
   loaded = true;
   let [cached, complete] = await Promise.all([cacheGet<Reel[]>(CACHE), cacheGet<boolean>(COMPLETE)]);
+  if (!complete) {
+    // Reuse the list an older version already saved on the phone. Its ids were rounded,
+    // but each reel's shortcode holds the exact id, so they are rebuilt instantly: no reload.
+    for (const key of ['phonereeler:saved-index:v3', 'phonereeler:saved:v2']) {
+      const old = await cacheGet<Reel[]>(key);
+      if (old && old.length > Math.max(50, cached?.length ?? 0)) {
+        const fixed = old.map((r) => (r.code ? { ...r, id: idFromShortcode(r.code) ?? r.id } : r));
+        // Keep any reels the partial new index already found (newest saves), then the rest.
+        const seen = new Set((cached ?? []).map((r) => r.id));
+        cached = [...(cached ?? []), ...fixed.filter((r) => !seen.has(r.id))];
+        complete = true;
+        cacheSet(CACHE, cached);
+        cacheSet(COMPLETE, true);
+        break;
+      }
+    }
+  }
   if (cached?.length) cached = cached.filter((r, i, a) => a.findIndex((x) => x.id === r.id) === i);
   if (cached?.length) emit({ reels: cached, complete: !!complete, version: s.version + 1 });
 }
@@ -80,7 +97,7 @@ export async function refreshSaved(ig: Ig, opts: { full?: boolean } = {}) {
         emit({ reels: merged, version: s.version + 1, progress: `Loading saved… ${seenNow.size}` });
         persist();
       } else if (newOnPage === 0) break; // reached reels we already have
-      if (maxId) await sleep(full ? 250 : 300);
+      if (maxId) await sleep(full ? 150 : 300);
     } while (maxId);
 
     if (full) {
@@ -141,4 +158,21 @@ export function useSaved() {
     (f) => (subs.add(f), () => subs.delete(f)),
     () => s,
   );
+}
+
+/** Exact media id from an Instagram shortcode (base64-style alphabet). */
+function idFromShortcode(code: string): string | null {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  try {
+    let id = BigInt(0);
+    const base = BigInt(64);
+    for (const ch of code.slice(0, 11)) {
+      const v = alphabet.indexOf(ch);
+      if (v < 0) return null;
+      id = id * base + BigInt(v);
+    }
+    return id.toString();
+  } catch {
+    return null;
+  }
 }

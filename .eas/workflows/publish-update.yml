@@ -1,12 +1,17 @@
-# Every push to main publishes an over-the-air update to installed preview builds.
-# The app downloads it on launch and applies it on the next start. Your data is kept.
+# Every push to main publishes an over-the-air update to BOTH channels,
+# so installed builds pick it up whichever profile (production or preview) they were built with.
 name: Publish update
 on:
   push:
     branches: ['main']
 jobs:
-  update:
-    name: Publish OTA update
+  update_production:
+    name: Update production builds
     type: update
     params:
-      branch: preview
+      channel: production
+  update_preview:
+    name: Update preview builds
+    type: update
+    params:
+      channel: preview
